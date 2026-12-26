@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>راهنمای ساخت اپلیکیشن Study Space</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800;900&display=swap" rel="stylesheet">
+<style>
+:root{
+  --accent:#7c5cff;
+  --ink:#f4f2ff;
+  --muted:#b9b4d6;
+  --glass:rgba(255,255,255,.08);
+  --glass-strong:rgba(255,255,255,.14);
+  --glass-border:rgba(255,255,255,.22);
+  --code:rgba(12,10,28,.72);
+  --code-text:#ece9ff;
+  --radius:26px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0;
+  min-height:100vh;
+  color:var(--ink);
+  font-family:Vazirmatn,Tahoma,"Segoe UI",sans-serif;
+  line-height:1.95;
+  background:#0a0818;
+  overflow-x:hidden;
+}
+
+/* ===== پس‌زمینه شیشه مایع: حباب‌های نوری متحرک ===== */
+.bg-orbs{position:fixed;inset:0;z-index:-2;overflow:hidden;background:
+  radial-gradient(1200px 800px at 80% -10%,#2a1a6b 0%,transparent 60%),
+  radial-gradient(1000px 700px at 0% 110%,#0e3a5c 0%,transparent 55%),
+  linear-gradient(160deg,#0a0818 0%,#120d2e 50%,#0a0818 100%);}
+.orb{position:absolute;border-radius:50%;filter:blur(70px);opacity:.55;mix-blend-mode:screen;animation:float 18s ease-in-out infinite}
+.orb.o1{width:460px;height:460px;background:#7c5cff;top:-120px;right:-80px;animation-delay:0s}
+.orb.o2{width:400px;height:400px;background:#22d3ee;bottom:-140px;left:-100px;animation-delay:-4s}
+.orb.o3{width:340px;height:340px;background:#f472b6;top:38%;left:52%;animation-delay:-9s}
+.orb.o4{width:300px;height:300px;background:#34d399;top:12%;left:8%;animation-delay:-13s}
+.orb.o5{width:360px;height:360px;background:#fbbf24;bottom:8%;right:12%;animation-delay:-6s}
+@keyframes float{
+  0%,100%{transform:translate3d(0,0,0) scale(1)}
+  33%{transform:translate3d(40px,-50px,0) scale(1.12)}
+  66%{transform:translate3d(-30px,40px,0) scale(.92)}
+}
+/* نویز ظریف روی شیشه */
+body:after{
+  content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.05;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.wrap{width:min(880px,calc(100% - 32px));margin:0 auto;padding:36px 0 72px}
+
+/* ===== کارت شیشه‌ای پایه ===== */
+.glass{
+  position:relative;
+  background:var(--glass);
+  border:1px solid var(--glass-border);
+  border-radius:var(--radius);
+  backdrop-filter:blur(22px) saturate(160%);
+  -webkit-backdrop-filter:blur(22px) saturate(160%);
+  box-shadow:
+    0 18px 50px rgba(0,0,0,.35),
+    inset 0 1px 0 rgba(255,255,255,.35),
+    inset 0 -1px 0 rgba(255,255,255,.06);
+}
+.glass:before{
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(135deg,rgba(255,255,255,.18),rgba(255,255,255,0) 42%);
+}
+
+.note{
+  padding:18px 22px;margin:24px 0;font-size:14px;color:var(--muted);
+  border-right:4px solid rgba(124,92,255,.9);
+}
+.note b{color:#fff}
+
+/* ===== تایم‌لاین ===== */
+.steps{position:relative;margin:38px 0}
+.steps:before{
+  content:"";position:absolute;top:12px;bottom:12px;right:24px;width:3px;
+  background:linear-gradient(180deg,#7c5cff,#22d3ee,#34d399,#fbbf24,#fb7185,#a78bfa);
+  border-radius:4px;opacity:.7;filter:blur(.3px);
+}
+.step{--c:#7c5cff;position:relative;padding-right:74px;margin-bottom:22px}
+.step:nth-child(1){--c:#7c5cff}
+.step:nth-child(2){--c:#3b82f6}
+.step:nth-child(3){--c:#22d3ee}
+.step:nth-child(4){--c:#34d399}
+.step:nth-child(5){--c:#fbbf24}
+.step:nth-child(6){--c:#fb923c}
+.step:nth-child(7){--c:#fb7185}
+.step:nth-child(8){--c:#e879f9}
+.step:nth-child(9){--c:#a78bfa}
+.step:nth-child(10){--c:#2dd4bf}
+.step:nth-child(11){--c:#818cf8}
+
+.num{
+  position:absolute;right:0;top:2px;width:50px;height:50px;border-radius:50%;
+  display:grid;place-items:center;font-weight:900;font-size:18px;color:#fff;
+  background:linear-gradient(145deg,color-mix(in srgb,var(--c) 90%,white),var(--c));
+  box-shadow:
+    0 0 0 6px rgba(10,8,24,.6),
+    0 0 0 8px color-mix(in srgb,var(--c) 40%,transparent),
+    0 8px 22px color-mix(in srgb,var(--c) 55%,transparent),
+    inset 0 2px 4px rgba(255,255,255,.5);
+  z-index:2;
+}
+
+.card{
+  padding:22px 24px 20px;
+  border-top:1px solid rgba(255,255,255,.32);
+  background:linear-gradient(160deg,color-mix(in srgb,var(--c) 16%,rgba(255,255,255,.06)),rgba(255,255,255,.04));
+  border-color:color-mix(in srgb,var(--c) 35%,rgba(255,255,255,.2));
+  box-shadow:
+    0 18px 50px rgba(0,0,0,.35),
+    0 0 0 1px color-mix(in srgb,var(--c) 25%,transparent),
+    inset 0 1px 0 rgba(255,255,255,.35);
+}
+h2{font-size:19px;font-weight:800;margin:6px 0 10px;color:color-mix(in srgb,var(--c) 55%,white)}
+p{margin:8px 0}
+.hint{font-size:13.5px;color:var(--muted)}
+
+/* ===== بلوک کد ===== */
+.code-wrap{
+  position:relative;margin:12px 0;border-radius:16px;
+  transition:box-shadow .25s,transform .25s;
+  background:var(--code);
+  border:1px solid rgba(255,255,255,.12);
+  backdrop-filter:blur(14px);
+  -webkit-backdrop-filter:blur(14px);
+  overflow:hidden;
+}
+.code-wrap:before{
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(135deg,rgba(255,255,255,.12),transparent 40%);
+}
+pre{
+  border-right:3px solid color-mix(in srgb,var(--c) 80%,white);
+  direction:ltr;text-align:left;white-space:pre;overflow:auto;margin:0;
+  background:transparent;color:var(--code-text);
+  padding:16px 90px 16px 18px;
+  font:13px/1.85 Consolas,"Courier New",monospace;tab-size:2;
+}
+.copy{
+  position:absolute;top:9px;right:9px;border:1px solid rgba(255,255,255,.28);
+  background:rgba(255,255,255,.12);color:#fff;border-radius:10px;
+  padding:5px 13px;font:600 12px Vazirmatn,Tahoma,sans-serif;cursor:pointer;
+  backdrop-filter:blur(8px);transition:all .2s;
+}
+.copy:hover{background:color-mix(in srgb,var(--c) 70%,transparent);border-color:rgba(255,255,255,.5);transform:translateY(-1px)}
+.copy:active{transform:translateY(0) scale(.96)}
+.copy:focus-visible{outline:2px solid #fff;outline-offset:2px}
+
+.code-wrap.is-last-copied{
+  box-shadow:
+    0 0 0 3px rgba(10,8,24,.7),
+    0 0 0 6px color-mix(in srgb,var(--c) 70%,transparent),
+    0 12px 34px color-mix(in srgb,var(--c) 45%,transparent);
+}
+.code-wrap.is-last-copied .copy{background:var(--c);border-color:transparent}
+.code-wrap.is-last-copied:before{background:linear-gradient(135deg,color-mix(in srgb,var(--c) 30%,transparent),transparent 55%)}
+
+/* ===== کارت فایل ===== */
+.file-card{
+  display:flex;align-items:center;gap:16px;
+  background:color-mix(in srgb,var(--c) 18%,rgba(255,255,255,.08));
+  border:1px solid color-mix(in srgb,var(--c) 40%,rgba(255,255,255,.2));
+  border-radius:18px;padding:16px;margin-top:12px;
+  backdrop-filter:blur(12px);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.3);
+}
+.file-icon{
+  width:56px;height:56px;border-radius:16px;color:#fff;display:grid;place-items:center;
+  font-weight:900;font-size:14px;
+  background:linear-gradient(145deg,color-mix(in srgb,var(--c) 80%,white),var(--c));
+  box-shadow:0 8px 20px color-mix(in srgb,var(--c) 55%,transparent),inset 0 2px 4px rgba(255,255,255,.45);
+}
+.file-name{font-weight:800;direction:ltr;text-align:left;font-size:15px}
+
+/* ===== چک‌لیست ===== */
+.checklist{list-style:none;padding:0;margin:10px 0}
+.checklist li{
+  padding:10px 0;border-bottom:1px dashed rgba(255,255,255,.14);
+  display:flex;gap:12px;align-items:center;color:#e7e3ff;
+}
+.checklist li:last-child{border:0}
+.checklist li:before{
+  content:"✓";flex:0 0 26px;height:26px;display:grid;place-items:center;
+  border-radius:9px;color:#fff;font-weight:800;font-size:13px;
+  background:linear-gradient(145deg,color-mix(in srgb,var(--c) 80%,white),var(--c));
+  box-shadow:0 4px 12px color-mix(in srgb,var(--c) 50%,transparent),inset 0 1px 3px rgba(255,255,255,.5);
+}
+
+.footer{text-align:center;color:var(--muted);font-size:12.5px;margin-top:34px;opacity:.85}
+
+@media(max-width:600px){
+  .step{padding-right:58px}
+  .steps:before{right:18px}
+  .num{width:38px;height:38px;font-size:15px;box-shadow:0 0 0 5px rgba(10,8,24,.6),0 0 0 7px color-mix(in srgb,var(--c) 40%,transparent),0 6px 16px color-mix(in srgb,var(--c) 55%,transparent),inset 0 2px 4px rgba(255,255,255,.5)}
+  .card{padding:18px}
+  pre{font-size:12px;padding-right:76px}
+}
+@media(prefers-reduced-motion:reduce){
+  *{transition:none!important;animation:none!important;scroll-behavior:auto!important}
+  .orb{animation:none}
+}
+/* fallback برای مرورگرهایی که backdrop-filter ندارند */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .glass,.card,.code-wrap,.file-card,.copy{background:rgba(22,18,48,.85)}
+}
+</style>
+</head>
+<body>
+
+<div class="bg-orbs" aria-hidden="true">
+  <span class="orb o1"></span>
+  <span class="orb o2"></span>
+  <span class="orb o3"></span>
+  <span class="orb o4"></span>
+  <span class="orb o5"></span>
+</div>
+
+<main class="wrap">
+
+  <div class="note glass"><b>پیش‌نیاز:</b> فایل ZIP پروژه را استخراج کن و مطمئن شو داخل پوشه پروژه، فایل <b>package.json</b> وجود دارد. مسیر نمونه زیر را در صورت نیاز با مسیر واقعی پروژه خودت جایگزین کن.</div>
+
+  <div class="steps">
+
+  <section class="step"><span class="num">۱</span><div class="card glass">
+    <h2>ورود به پوشه پروژه</h2>
+    <div class="code-wrap"><button class="copy">کپی</button><pre>cd /d "C:\Users\Computer Ak\Downloads\میز-مطالعه-(study-space)"</pre></div>
+  </div></section>
+
+  <section class="step"><span class="num">۲</span><div class="card glass">
+    <h2>نصب وابستگی‌های پروژه</h2>
+    <div class="code-wrap"><button class="copy">کپی</button><pre>npm install -D esbuild@^0.28.0</pre></div>
+    <div class="code-wrap"><button class="copy">کپی</button><pre>npm install</pre></div>
+  </div></section>
+
+  <section class="step"><span class="num">۳</span><div class="card glass">
+    <h2>نصب ابزارهای Electron</h2>
+    <div class="code-wrap"><button class="copy">کپی</button><pre>npm install --save-dev electron electron-builder concurrently wait-on</pre></div>
+  </div></section>
+
+  <section class="step"><span class="num">۴</span><div class="card glass">
+    <h2>ساخت پوشه Electron</h2>
+    <div class="code-wrap"><button class="copy">کپی</button><pre>mkdir electron</pre></div>
+  </div></section>
+
+  <section class="step"><span class="num">۵</span><div class="card glass">
+    <h2>ساخت فایل اصلی Electron</h2>
+    <p>این دستور را اجرا کن تا فایل در Notepad باز شود:</p>
+    <div class="code-wrap"><button class="copy">کپی</button><pre>notepad electron\main.cjs</pre></div>
+    <p class="hint">محتوای فایل را با کد زیر جایگزین کن، سپس با Ctrl + S ذخیره کن و Notepad را ببند.</p>
+    <div class="code-wrap"><button class="copy">کپی کد</button><pre>const { app, BrowserWindow } = require('electron');
+const path = require('path');
+
+function createWindow() {
+  const win = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 900,
+    minHeight: 650,
+    title: 'Study Space',
+    backgroundColor: '#09090b',
+    autoHideMenuBar: true,
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true
+    }
+  });
+
+  if (app.isPackaged) {
+    win.loadFile(path.join(__dirname, '../dist/index.html'));
+  } else {
+    win.loadURL('http://localhost:3000');
+  }
+}
+
+app.whenReady().then(() => {
+  createWindow();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createWindow();
+    }
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});</pre></div>
+  </div></section>
+
+  <section class="step"><span class="num">۶</span><div class="card glass">
+    <h2>تنظیم package.json از طریق CMD</h2>
+    <p>دستورها را یکی‌یکی و به همین ترتیب اجرا کن:</p>
+    <div class="code-wrap"><button class="copy">کپی</button><pre>npm pkg set main="electron/main.cjs"</pre></div>
+    <div class="code-wrap"><button class="copy">کپی</button><pre>npm pkg set "scripts.app:dev=concurrently -k npm:dev npm:electron-dev"</pre></div>
+    <div class="code-wrap"><button class="copy">کپی</button><pre>npm pkg set "scripts.electron-dev=node electron/dev.cjs"</pre></div>
+    <div class="code-wrap"><button class="copy">کپی</button><pre>npm pkg set "scripts.app:build=npm run build &amp;&amp; electron-builder --win nsis"</pre></div>
+    <div class="code-wrap"><button class="copy">کپی</button><pre>npm pkg set "build.appId=com.studyspace.desktop"</pre></div>
+    <div class="code-wrap"><button class="copy">کپی</button><pre>npm pkg set "build.productName=Study Space"</pre></div>
+    <div class="code-wrap"><button class="copy">کپی</button><pre>npm pkg set "build.directories.output=release"</pre></div>
+    <div class="code-wrap"><button class="copy">کپی</button><pre>npm pkg set "build.files[0]=dist/**/*"</pre></div>
+    <div class="code-wrap"><button class="copy">کپی</button><pre>npm pkg set "build.files[1]=electron/**/*"</pre></div>
+    <div class="code-wrap"><button class="copy">کپی</button><pre>npm pkg set "build.win.target[0]=nsis"</pre></div>
+    <div class="code-wrap"><button class="copy">کپی</button><pre>npm pkg set "build.nsis.oneClick=false"</pre></div>
+    <div class="code-wrap"><button class="copy">کپی</button><pre>npm pkg set "build.nsis.allowToChangeInstallationDirectory=true"</pre></div>
+  </div></section>
+
+  <section class="step"><span class="num">۷</span><div class="card glass">
+    <h2>تنظیم Vite</h2>
+    <div class="code-wrap"><button class="copy">کپی</button><pre>notepad vite.config.ts</pre></div>
+    <p>داخل شیء اصلی تنظیمات، بلافاصله بعد از <b>return {</b> این خط را اضافه کن:</p>
+    <div class="code-wrap"><button class="copy">کپی</button><pre>base: './',</pre></div>
+    <p class="hint">نمونه: این خط باید کنار plugins قرار بگیرد. سپس Ctrl + S بزن و فایل را ببند.</p>
+    <div class="code-wrap"><button class="copy">کپی</button><pre>return {
+  base: './',
+  plugins: [react(), tailwindcss()],</pre></div>
+  </div></section>
+
+  <section class="step"><span class="num">۸</span><div class="card glass">
+    <h2>ساخت فایل اجرای توسعه Electron</h2>
+    <div class="code-wrap"><button class="copy">کپی</button><pre>notepad electron\dev.cjs</pre></div>
+    <p class="hint">کد زیر را در فایل قرار بده، با Ctrl + S ذخیره کن و ببند.</p>
+    <div class="code-wrap"><button class="copy">کپی کد</button><pre>const { spawn } = require('node:child_process');
+const electronPath = require('electron');
+const waitOn = require('wait-on');
+
+waitOn({ resources: ['http://127.0.0.1:3000'] })
+  .then(() => {
+    const child = spawn(electronPath, ['.'], {
+      stdio: 'inherit'
+    });
+
+    child.on('exit', code => {
+      process.exit(code ?? 0);
+    });
+
+    child.on('error', error => {
+      console.error('Could not start Electron:', error);
+      process.exit(1);
+    });
+  })
+  .catch(error => {
+    console.error('Vite server did not become ready:', error);
+    process.exit(1);
+  });</pre></div>
+  </div></section>
+
+  <section class="step"><span class="num">۹</span><div class="card glass">
+    <h2>ساخت نسخه نهایی و فایل نصب</h2>
+    <p>ابتدا مطمئن شو سرور توسعه Vite در حال اجرا نیست، سپس این دستورها را اجرا کن:</p>
+    <div class="code-wrap"><button class="copy">کپی</button><pre>npm run build</pre></div>
+    <div class="code-wrap"><button class="copy">کپی</button><pre>npm run app:build</pre></div>
+    <p class="hint">تا پایان فرایند بسته‌بندی صبر کن. در صورت موفقیت، پوشه release ساخته می‌شود.</p>
+  </div></section>
+
+  <section class="step"><span class="num">۱۰</span><div class="card glass">
+    <h2>پیدا کردن فایل نصب</h2>
+    <div class="file-card">
+      <div class="file-icon">EXE</div>
+      <div>
+        <div class="file-name">Study Space Setup 0.0.0.exe</div>
+        <div class="hint">فایل نصب ویندوز داخل پوشه release</div>
+      </div>
+    </div>
+    <p>روی فایل نصب دوبار کلیک کن و مراحل نصب را انجام بده.</p>
+  </div></section>
+
+  <section class="step"><span class="num">✓</span><div class="card glass">
+    <h2>چک‌لیست نهایی</h2>
+    <ul class="checklist">
+      <li>استخراج ZIP پروژه</li>
+      <li>نصب وابستگی‌ها و Electron</li>
+      <li>ساخت فایل‌های electron</li>
+      <li>تنظیم package.json</li>
+      <li>اضافه کردن base: './' به Vite</li>
+      <li>اجرای npm run build</li>
+      <li>اجرای npm run app:build</li>
+      <li>اجرای فایل نصب از پوشه release</li>
+    </ul>
+  </div></section>
+
+  </div>
+
+  <div class="note glass"><b>یادآوری:</b> این راهنما بر اساس ساختار نسخه قبلی پروژه تنظیم شده است. اگر ZIP جدید ساختار یا وابستگی‌های متفاوتی داشته باشد، ممکن است لازم باشد بعضی مراحل با آن هماهنگ شوند. اگر برنامه از کلید API گوگل استفاده می‌کند، پیش از انتشار عمومی، نگهداری امن کلید API را بررسی کن.</div>
+  <footer class="footer">Study Space · راهنمای ساخت نسخه دسکتاپ ویندوز</footer>
+</main>
+
+<script>
+let lastCopiedBlock = null;
+document.querySelectorAll('.copy').forEach(button=>{
+  button.addEventListener('click',async()=>{
+    const block = button.closest('.code-wrap');
+    const text = block.querySelector('pre').innerText;
+    try{
+      await navigator.clipboard.writeText(text);
+    }catch(e){
+      const area=document.createElement('textarea');
+      area.value=text;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      area.remove();
+    }
+    if(lastCopiedBlock) lastCopiedBlock.classList.remove('is-last-copied');
+    block.classList.add('is-last-copied');
+    lastCopiedBlock = block;
+    const oldText = button.textContent;
+    button.textContent = 'آخرین کپی ✓';
+    setTimeout(()=>{ button.textContent = oldText; },1300);
+  });
+});
+</script>
+</body>
+</html>

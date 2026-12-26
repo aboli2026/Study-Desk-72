@@ -1,0 +1,226 @@
+const { app, BrowserWindow, ipcMain } = require('electron');
+const crypto = require('crypto');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const ALLOWED_VOICES = new Set([
+  'fa-IR-DilaraNeural',
+  'fa-IR-FaridNeural',
+]);
+const DEFAULT_VOICE = 'fa-IR-DilaraNeural';
+const MAX_TEXT_LENGTH = 2500;
+const CACHE_DIR = path.join(os.tmpdir(), 'studyspace-edge-tts-cache-v4');
+const MAX_CACHE_FILES = 200;
+
+try {
+  fs.mkdirSync(CACHE_DIR, { recursive: true });
+} catch {
+  // Ignore if temp dir creation fails
+}
+
+function escapeXml(text) {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+const COMMON_ZWNJ_VERBS =
+  'شود|شوند|شویم|شوم|شوی|شوید|شد|شدند|شدیم|شدم|شدی|شدید|' +
+  'کند|کنند|کنیم|کنم|کنی|کنید|کرد|کردند|کردیم|کردم|کردی|کردید|' +
+  'تواند|توانند|توانیم|توانم|توانی|توانید|توان|' +
+  'باشد|باشند|باشیم|باشم|باشی|باشید|' +
+  'دهد|دهند|دهیم|دهم|دهی|دهید|داد|دادند|دادیم|دادم|دادی|دادید|' +
+  'گیرد|گیرند|گیریم|گیرم|گیری|گیرید|گرفت|گرفتند|' +
+  'رود|روند|رویم|روم|روی|روید|رفت|رفتند|' +
+  'آید|آیند|آییم|آیم|آیی|آیید|آمد|آمدند|' +
+  'گوید|گویند|گوییم|گویم|گویی|گویید|گفت|گفتند|' +
+  'داند|دانند|دانیم|دانم|دانی|دانید|دانست|دانستند|' +
+  'خواهد|خواهند|خواهیم|خواهم|خواهی|خواهید|خواست|خواستند|' +
+  'دارد|دارند|داریم|دارم|داری|دارید|داشت|داشتند|' +
+  'بیند|بینند|بینیم|بینم|بینی|بینید|' +
+  'خواند|خوانند|خوانیم|خوانم|خوانی|خوانید|' +
+  'نویسد|نویسند|نویسیم|نویسم|نویسی|نویسید|' +
+  'سازد|سازند|سازیم|سازم|سازی|سازید';
+
+const ZWNJ_VERB_REGEX = new RegExp(
+  `(^|[\\s،.؛:!؟\\(\\[«])((?:ن)?می)\\s+(${COMMON_ZWNJ_VERBS})(?=$|[\\s،.؛:!؟\\)\\]»])`,
+  'g'
+);
+
+function normalizeSpokenText(raw) {
+  return raw
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, ' ')
+    .replace(/\u064a/g, '\u06cc')
+    .replace(/\u0649/g, '\u06cc')
+    .replace(/\u0643/g, '\u06a9')
+    .replace(/\u0629/g, '\u0647')
+    .replace(/\u0640/g, '')
+    .replace(/\u200f|\u200e/g, '')
+    .replace(/([\u0600-\u06FF])\s*\?(?=\s|$|[\u0600-\u06FF])/g, '$1؟')
+    .replace(/([\u0600-\u06FF])\s*;\s*/g, '$1؛ ')
+    .replace(/([\u0600-\u06FF]),\s*(?=[\u0600-\u06FF0-9۰-۹])/g, '$1، ')
+    .replace(/([0-9۰-۹])\s*[%٪]/g, '$1 درصد')
+    .replace(ZWNJ_VERB_REGEX, '$1$2\u200c$3')
+    .replace(/([،.؛:!?؟])\s*[.،]+/g, '$1')
+    .replace(/\s+([،.؛:!?؟])/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function getCacheFilePath(voice, text) {
+  const hash = crypto
+    .createHash('sha256')
+    .update(`v4-96k::${voice}::${text}`)
+    .digest('hex');
+  return path.join(CACHE_DIR, `${hash}.mp3`);
+}
+
+function pruneCacheIfNeeded() {
+  try {
+    const entries = fs
+      .readdirSync(CACHE_DIR)
+      .filter((name) => name.endsWith('.mp3'))
+      .map((name) => {
+        const full = path.join(CACHE_DIR, name);
+        const stat = fs.statSync(full);
+        return { full, mtimeMs: stat.mtimeMs };
+      });
+    if (entries.length <= MAX_CACHE_FILES) return;
+    entries.sort((a, b) => a.mtimeMs - b.mtimeMs);
+    const removeCount = entries.length - MAX_CACHE_FILES;
+    for (let i = 0; i < removeCount; i += 1) {
+      fs.unlinkSync(entries[i].full);
+    }
+  } catch {
+    // Non-fatal
+  }
+}
+
+async function synthesizeEdgeMp3Once(voice, text) {
+  const { MsEdgeTTS, OUTPUT_FORMAT } = require('msedge-tts');
+  const tts = new MsEdgeTTS({
+    connectionTimeoutMs: 12000,
+    synthesisTimeoutMs: 30000,
+  });
+
+  try {
+    await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
+    const { audioStream } = tts.toStream(escapeXml(text));
+    const chunks = [];
+
+    await new Promise((resolve, reject) => {
+      audioStream.on('data', (chunk) => {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      });
+      audioStream.on('end', () => resolve());
+      audioStream.on('error', (err) => reject(err));
+    });
+
+    const buffer = Buffer.concat(chunks);
+    if (buffer.length === 0) {
+      throw new Error('Empty audio buffer received');
+    }
+    return buffer;
+  } finally {
+    try {
+      tts.close();
+    } catch {
+      // Ignore close errors
+    }
+  }
+}
+
+async function synthesizeEdgeMp3(voice, text) {
+  try {
+    return await synthesizeEdgeMp3Once(voice, text);
+  } catch (firstErr) {
+    await new Promise((r) => setTimeout(r, 250));
+    try {
+      return await synthesizeEdgeMp3Once(voice, text);
+    } catch {
+      throw firstErr;
+    }
+  }
+}
+
+ipcMain.handle('tts:synthesize', async (_event, payload) => {
+  const rawText = typeof payload?.text === 'string' ? payload.text : '';
+  const requestedVoice = typeof payload?.voice === 'string' ? payload.voice : DEFAULT_VOICE;
+  const voice = ALLOWED_VOICES.has(requestedVoice) ? requestedVoice : DEFAULT_VOICE;
+  const text = normalizeSpokenText(rawText).slice(0, MAX_TEXT_LENGTH);
+
+  if (!text) {
+    return { ok: false, error: 'متن برای خواندن صوتی خالی است.' };
+  }
+
+  const cachePath = getCacheFilePath(voice, text);
+  try {
+    if (fs.existsSync(cachePath)) {
+      const cached = fs.readFileSync(cachePath);
+      if (cached.length > 0) {
+        return { ok: true, audio: cached };
+      }
+    }
+  } catch {
+    // Continue with fresh synthesis
+  }
+
+  try {
+    const mp3Buffer = await synthesizeEdgeMp3(voice, text);
+    try {
+      fs.writeFileSync(cachePath, mp3Buffer);
+      pruneCacheIfNeeded();
+    } catch {
+      // Non-fatal cache write failure
+    }
+    return { ok: true, audio: mp3Buffer };
+  } catch (err) {
+    console.error('Edge TTS synthesis error:', err);
+    return {
+      ok: false,
+      error: 'تولید صدای فارسی در حال حاضر ناموفق بود. اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.',
+    };
+  }
+});
+
+function createWindow() {
+  const win = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 900,
+    minHeight: 650,
+    title: 'Study Space',
+    backgroundColor: '#09090b',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+    },
+  });
+
+  if (app.isPackaged) {
+    win.loadFile(path.join(__dirname, '../dist/index.html'));
+  } else {
+    win.loadURL('http://localhost:3000');
+  }
+}
+
+app.whenReady().then(() => {
+  createWindow();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createWindow();
+    }
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
