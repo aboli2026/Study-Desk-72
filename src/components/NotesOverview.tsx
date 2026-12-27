@@ -30,12 +30,22 @@ import {
   Volume2,
   Pause,
   Loader2,
+  Maximize2,
+  Minimize2,
+  ChevronRight,
+  ChevronLeft,
+  ChevronUp,
+  AlignJustify,
+  Sun,
+  LayoutGrid,
+  List,
 } from 'lucide-react';
 import {
   SpeechStatus,
   buildStickySpeechText,
   setStickyAutoAdvanceListener,
   setStickySpeechQueue,
+  stopStickySpeech,
   toggleStickySpeech,
   useStickySpeech,
 } from '../utils/stickySpeech';
@@ -53,7 +63,9 @@ export const NOTE_SORT_OPTIONS: Record<
 };
 
 export const NOTES_SORT_STORAGE_KEY = 'study_notes_sort_by';
+const NOTES_VIEW_MODE_STORAGE_KEY = 'study_notes_view_mode';
 const STICKY_SORT_STORAGE_KEY = 'study_sticky_sort_by';
+const STICKY_VIEW_MODE_STORAGE_KEY = 'study_sticky_view_mode';
 type StickySortOption = 'newest' | 'oldest' | 'page-asc' | 'page-desc';
 const STICKY_SORT_OPTIONS: Record<
   StickySortOption,
@@ -629,6 +641,200 @@ const StickyNoteGridCard = memo<StickyNoteGridCardProps>(
   }
 );
 
+const StickyNoteListRow = memo<StickyNoteGridCardProps>(
+  ({
+    entry,
+    rawContent,
+    displayTitle,
+    speechStatus,
+    onOpenViewer,
+    onOpenFileAtPage,
+    onCopyText,
+    onToggleSpeak,
+    onOpenEdit,
+    onRequestDelete,
+    onOpenLightbox,
+  }) => {
+    const noteBg = entry.note.color || '#fef08a';
+    const hasImages = Boolean((entry.note.images && entry.note.images.length > 0) || entry.note.imageUrl);
+    const thumbSrc = entry.note.images?.[0] || entry.note.imageUrl || '';
+    const formattedDate = formatDisplayDate(entry.note.createdAt) || 'ثبت شده';
+    const isSpeaking = speechStatus === 'playing';
+    const isSpeechLoading = speechStatus === 'loading';
+    const canSpeak = Boolean(rawContent.trim() || (displayTitle && displayTitle !== 'یادداشت چسبان'));
+
+    return (
+      <div
+        onClick={() => onOpenViewer(entry)}
+        className="px-4 py-3 hover:bg-neutral-50/90 dark:hover:bg-neutral-800/45 transition-colors cursor-pointer flex items-center justify-between gap-3 first:rounded-t-2xl last:rounded-b-2xl group"
+        dir="rtl"
+        title="برای باز کردن و مطالعه کامل کلیک کنید"
+      >
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <div
+            className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border border-black/10 dark:border-white/10 shadow-2xs"
+            style={{ backgroundColor: noteBg, color: '#000000' }}
+          >
+            <StickyNote className="w-4 h-4" />
+          </div>
+
+          {hasImages && thumbSrc && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                const allImgs =
+                  entry.note.images && entry.note.images.length > 0
+                    ? entry.note.images
+                    : [entry.note.imageUrl!];
+                onOpenLightbox({
+                  images: allImgs,
+                  index: 0,
+                  title: displayTitle,
+                });
+              }}
+              className="relative w-10 h-10 rounded-lg overflow-hidden border border-neutral-200/70 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800 shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
+              title="نمایش تصویر"
+              aria-label={
+                entry.note.images && entry.note.images.length > 1
+                  ? `نمایش ${entry.note.images.length.toLocaleString('fa-IR')} تصویر`
+                  : 'نمایش تصویر'
+              }
+            >
+              <LazyCardThumbnail
+                src={thumbSrc}
+                alt="پیوست استیکی‌نوت"
+                className="w-full h-full object-cover"
+              />
+              {entry.note.images && entry.note.images.length > 1 && (
+                <span className="absolute bottom-0.5 left-0.5 px-1 rounded bg-black/70 text-white text-[9px] font-bold font-mono leading-tight">
+                  +{entry.note.images.length - 1}
+                </span>
+              )}
+            </button>
+          )}
+
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 min-w-0">
+              <h3 className="text-sm font-bold text-neutral-900 dark:text-neutral-100 group-hover:text-black dark:group-hover:text-white truncate">
+                {displayTitle}
+              </h3>
+              <span
+                className="px-1.5 py-0.5 rounded-md text-[10px] font-black font-mono shrink-0"
+                style={{ backgroundColor: noteBg, color: '#000000' }}
+              >
+                صفحه {entry.note.pageNumber}
+              </span>
+              <span
+                className="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium text-neutral-500 dark:text-neutral-400 min-w-0"
+                title={entry.fileName}
+              >
+                <BookOpen className="w-3 h-3 shrink-0" />
+                <span className="truncate max-w-[140px]">{entry.fileName}</span>
+              </span>
+            </div>
+
+            <p
+              className={`text-xs text-neutral-500 dark:text-neutral-400 truncate mt-0.5 leading-relaxed ${
+                entry.note.isBold ? 'font-bold text-neutral-700 dark:text-neutral-200' : ''
+              }`}
+            >
+              {rawContent
+                ? rawContent
+                : hasImages
+                  ? `${(entry.note.images?.length || 1).toLocaleString('fa-IR')} تصویر`
+                  : 'بدون متن...'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="hidden md:inline text-[11px] font-mono tabular-nums text-neutral-400 dark:text-neutral-500 whitespace-nowrap">
+            {formattedDate}
+          </span>
+
+          <div className="flex items-center gap-0.5 shrink-0">
+            {onOpenFileAtPage && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenFileAtPage(entry.file, entry.note.pageNumber);
+                }}
+                className="p-1.5 text-neutral-400 dark:text-neutral-500 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-lg cursor-pointer ios-spring-tool"
+                title="مشاهده در فایل"
+                aria-label="مشاهده در فایل"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={!canSpeak}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleSpeak(entry, displayTitle, rawContent);
+              }}
+              className={`p-1.5 rounded-lg cursor-pointer ios-spring-tool disabled:opacity-35 disabled:cursor-not-allowed ${
+                isSpeaking || isSpeechLoading
+                  ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-950'
+                  : 'text-neutral-400 dark:text-neutral-500 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800'
+              }`}
+              title={isSpeaking ? 'مکث خواندن صوتی' : 'خواندن صوتی'}
+              aria-label={isSpeaking ? 'مکث خواندن صوتی' : 'خواندن صوتی'}
+            >
+              {isSpeechLoading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : isSpeaking ? (
+                <Pause className="w-3.5 h-3.5 fill-current" />
+              ) : (
+                <Volume2 className="w-3.5 h-3.5" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onCopyText(rawContent || htmlToCleanPlainText(entry.note.content), 'متن یادداشت');
+              }}
+              className="p-1.5 text-neutral-400 dark:text-neutral-500 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-lg cursor-pointer ios-spring-tool"
+              title="کپی متن"
+              aria-label="کپی متن"
+            >
+              <Copy className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => onOpenEdit(entry, e)}
+              className="p-1.5 text-neutral-400 dark:text-neutral-500 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/50 rounded-lg cursor-pointer ios-spring-tool"
+              title="ویرایش سریع"
+              aria-label="ویرایش سریع"
+            >
+              <Edit2 className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onRequestDelete(entry);
+              }}
+              className="p-1.5 text-neutral-400 dark:text-neutral-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded-lg cursor-pointer ios-spring-tool"
+              title="حذف"
+              aria-label="حذف"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+);
+
 interface StandaloneNoteGridCardProps {
   note: NoteItem;
   noteFolder?: NoteFolder;
@@ -656,9 +862,9 @@ const StandaloneNoteGridCard = memo<StandaloneNoteGridCardProps>(
     onOpenLightbox,
   }) => {
     const noteTitle = note.title || 'بدون عنوان';
-    const categoryColor = noteFolder?.color || (note.category ? '#2563eb' : '#a3a3a3');
+    const categoryColor = noteFolder?.color || (note.category ? '#2563eb' : '#cbd5e1');
     const displayDate = note.updatedAt
-      ? `ویرایش ${formatDisplayDate(note.updatedAt)}`
+      ? `ویرایش: ${formatDisplayDate(note.updatedAt)}`
       : formatDisplayDate(note.createdAt);
 
     return (
@@ -672,56 +878,64 @@ const StandaloneNoteGridCard = memo<StandaloneNoteGridCardProps>(
         title="برای مشاهده متن کامل کلیک کنید"
       >
         <div className="h-1.5 w-full shrink-0" style={{ backgroundColor: categoryColor }} />
+
         <div className="p-4 sm:p-5 pt-3.5 sm:pt-4 pb-2 sm:pb-2.5 flex-1 min-h-0 flex flex-col overflow-hidden">
-          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-          <div className="flex items-center justify-between gap-2 mb-2.5 shrink-0">
+          <div className="flex items-start justify-between gap-2 mb-2 shrink-0" dir="rtl">
             <div className="flex items-center gap-2 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-neutral-100 dark:bg-neutral-800 group-hover:bg-neutral-900 dark:group-hover:bg-white group-hover:text-white dark:group-hover:text-neutral-950 text-neutral-600 dark:text-neutral-300 flex items-center justify-center shrink-0 transition-colors shadow-2xs">
+              <div
+                className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border shadow-2xs ${
+                  note.isPinned
+                    ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 border-amber-200/70 dark:border-amber-800/50'
+                    : 'bg-neutral-50 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border-neutral-200/70 dark:border-neutral-700'
+                }`}
+              >
                 <FileText className="w-4 h-4" />
               </div>
 
-              {noteFolder ? (
-                <div className="flex items-center gap-1.5 min-w-0 text-xs text-neutral-500 dark:text-neutral-400 font-medium">
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{ backgroundColor: noteFolder.color || '#2563eb' }}
-                  />
-                  <span className="truncate max-w-[120px]">{noteFolder.name}</span>
-                </div>
-              ) : note.category ? (
-                <div className="flex items-center gap-1.5 min-w-0 text-xs text-neutral-500 dark:text-neutral-400 font-medium">
-                  <span className="w-2 h-2 rounded-full shrink-0 bg-blue-600" />
-                  <span className="truncate max-w-[120px]">{note.category}</span>
-                </div>
-              ) : (
-                <span className="text-xs text-neutral-400 dark:text-neutral-500">عمومی</span>
-              )}
+              <div className="min-w-0">
+                {noteFolder ? (
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: noteFolder.color || '#2563eb' }}
+                    />
+                    <span className="text-[11px] font-semibold text-neutral-700 dark:text-neutral-200 truncate max-w-[115px]">
+                      {noteFolder.name}
+                    </span>
+                  </div>
+                ) : note.category ? (
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="w-2 h-2 rounded-full bg-sky-500 shrink-0" />
+                    <span className="text-[11px] font-semibold text-neutral-700 dark:text-neutral-200 truncate max-w-[115px]">
+                      {note.category}
+                    </span>
+                  </div>
+                ) : (
+                  <span className="text-[11px] font-medium text-neutral-400 dark:text-neutral-500">
+                    عمومی
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              <span className="text-[11px] text-neutral-400 dark:text-neutral-500 font-mono tabular-nums">
+              <span className="text-[10.5px] leading-none text-neutral-400 dark:text-neutral-500 font-mono tabular-nums whitespace-nowrap">
                 {formatDisplayDate(note.createdAt)}
               </span>
               {note.isPinned && (
-                <span className="p-1 text-amber-500" title="سنجاق‌شده">
-                  <Pin className="w-3.5 h-3.5 fill-amber-500" />
-                </span>
+                <Pin className="w-3.5 h-3.5 text-amber-500 fill-amber-500 shrink-0" />
               )}
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
-            <h3
-              className="text-sm font-bold text-neutral-900 dark:text-neutral-100 group-hover:text-black dark:group-hover:text-white whitespace-normal break-words leading-snug mb-1.5 shrink-0 text-right w-full"
-              dir="rtl"
-            >
+          <div className="flex-1 min-h-0 overflow-hidden flex flex-col" dir="rtl">
+            <h3 className="text-sm font-bold text-neutral-900 dark:text-neutral-100 group-hover:text-black dark:group-hover:text-white whitespace-normal break-words leading-snug mb-1.5 shrink-0 text-right w-full">
               {noteTitle}
             </h3>
 
             {cardImages.length > 0 && (
               <div
-                className="mb-2 shrink-0 w-full flex justify-start"
-                dir="rtl"
+                className="mb-1.5 shrink-0"
                 onClick={(e) => {
                   e.stopPropagation();
                   onOpenLightbox({
@@ -733,11 +947,11 @@ const StandaloneNoteGridCard = memo<StandaloneNoteGridCardProps>(
                 title="برای نمایش تمام‌صفحه با قابلیت زوم کلیک کنید"
               >
                 {cardImages.length === 1 ? (
-                  <div className="rounded-2xl overflow-hidden h-14 w-24 bg-neutral-100 dark:bg-neutral-800 flex items-center justify-center relative group/cardimg shadow-2xs">
+                  <div className="rounded-2xl overflow-hidden border border-neutral-200/70 dark:border-neutral-800 h-14 w-24 bg-neutral-100 dark:bg-neutral-800 relative group/cardimg shadow-2xs">
                     <LazyCardThumbnail
                       src={cardImages[0]}
                       alt="تصویر یادداشت"
-                      className="w-full h-full object-cover transition-transform group-hover/cardimg:scale-105"
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover/cardimg:scale-105"
                     />
                     <div className="absolute inset-0 bg-black/25 opacity-0 group-hover/cardimg:opacity-100 transition-opacity flex items-center justify-center text-white">
                       <ZoomIn className="w-4 h-4 drop-shadow-xs" />
@@ -756,21 +970,18 @@ const StandaloneNoteGridCard = memo<StandaloneNoteGridCardProps>(
                             title: note.title || 'تصویر یادداشت',
                           });
                         }}
-                        className="relative rounded-xl overflow-hidden h-14 bg-neutral-100 dark:bg-neutral-800 shadow-2xs group/cardimg"
+                        className="relative rounded-xl overflow-hidden border border-neutral-200/70 dark:border-neutral-800 h-14 bg-neutral-100 dark:bg-neutral-800 group/cardimg"
                       >
                         <LazyCardThumbnail
                           src={img}
                           alt=""
-                          className="w-full h-full object-cover transition-transform group-hover/cardimg:scale-105"
+                          className="w-full h-full object-cover transition-transform duration-300 group-hover/cardimg:scale-105"
                         />
                         {idx === 1 && cardImages.length > 2 && (
-                          <div className="absolute inset-0 bg-black/50 flex items-center justify-center text-white text-[11px] font-bold font-mono">
+                          <div className="absolute inset-0 bg-black/55 flex items-center justify-center text-white text-xs font-bold">
                             +{cardImages.length - 2}
                           </div>
                         )}
-                        <div className="absolute inset-0 bg-black/25 opacity-0 group-hover/cardimg:opacity-100 transition-opacity flex items-center justify-center text-white">
-                          <ZoomIn className="w-4 h-4 drop-shadow-xs" />
-                        </div>
                       </div>
                     ))}
                   </div>
@@ -781,28 +992,210 @@ const StandaloneNoteGridCard = memo<StandaloneNoteGridCardProps>(
             <p
               className={`text-xs sm:text-[13px] text-neutral-600 dark:text-neutral-300 ${
                 cardImages.length > 0 ? 'line-clamp-2' : 'line-clamp-3'
-              } leading-[1.65] overflow-hidden whitespace-pre-line font-sans select-text text-right`}
-              dir="rtl"
+              } leading-[1.65] overflow-hidden whitespace-pre-line break-words font-sans select-text`}
             >
-              {preview ? preview : cardImages.length > 0 ? '' : 'بدون متن'}
+              {preview ? (
+                preview
+              ) : cardImages.length > 0 ? (
+                ''
+              ) : (
+                <span className="text-neutral-400 dark:text-neutral-500">بدون متن</span>
+              )}
+            </p>
+          </div>
+
+          <div
+            className="mt-auto pt-2 border-t border-neutral-100 dark:border-neutral-800 flex items-center justify-between gap-2 shrink-0"
+            dir="rtl"
+          >
+            <span className="text-[10.5px] font-mono tabular-nums text-neutral-400 dark:text-neutral-500 whitespace-nowrap truncate">
+              {displayDate}
+            </span>
+
+            <div className="flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onTogglePinNote(note.id, note.isPinned);
+                }}
+                className={`p-1 rounded-lg cursor-pointer ios-spring-tool focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/40 ${
+                  note.isPinned
+                    ? 'text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-950/40'
+                    : 'text-neutral-400 dark:text-neutral-500 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                }`}
+                title={note.isPinned ? 'برداشتن سنجاق' : 'سنجاق کردن'}
+                aria-label={note.isPinned ? 'برداشتن سنجاق' : 'سنجاق کردن'}
+              >
+                <Pin className={`w-3.5 h-3.5 ${note.isPinned ? 'fill-amber-500' : ''}`} />
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCopyText(preview || htmlToPreviewText(note.content), 'متن یادداشت');
+                }}
+                className="p-1 rounded-lg text-neutral-400 dark:text-neutral-500 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer ios-spring-tool focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-400/50"
+                title="کپی متن"
+                aria-label="کپی متن"
+              >
+                <Copy className="w-3.5 h-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectNoteToEdit(note.id);
+                }}
+                className="p-1 rounded-lg text-neutral-400 dark:text-neutral-500 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/50 cursor-pointer ios-spring-tool focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40"
+                title="ویرایش در ویرایشگر پیشرفته"
+                aria-label="ویرایش در ویرایشگر پیشرفته"
+              >
+                <Edit2 className="w-3.5 h-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRequestDelete(note);
+                }}
+                className="p-1 rounded-lg text-neutral-400 dark:text-neutral-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer ios-spring-tool focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/40"
+                title="حذف"
+                aria-label="حذف"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </article>
+    );
+  }
+);
+
+const StandaloneNoteListRow = memo<StandaloneNoteGridCardProps>(
+  ({
+    note,
+    noteFolder,
+    preview,
+    cardImages,
+    onOpenViewer,
+    onTogglePinNote,
+    onCopyText,
+    onSelectNoteToEdit,
+    onRequestDelete,
+    onOpenLightbox,
+  }) => {
+    const noteTitle = note.title || 'بدون عنوان';
+    const displayDate = note.updatedAt
+      ? formatDisplayDate(note.updatedAt)
+      : formatDisplayDate(note.createdAt);
+
+    return (
+      <div
+        onClick={() => onOpenViewer(note)}
+        className={`px-4 py-3 hover:bg-neutral-50/90 dark:hover:bg-neutral-800/45 transition-colors cursor-pointer flex items-center justify-between gap-3 first:rounded-t-2xl last:rounded-b-2xl group ${
+          note.isPinned ? 'bg-amber-50/35 dark:bg-amber-950/15' : ''
+        }`}
+        dir="rtl"
+        title="برای مشاهده متن کامل کلیک کنید"
+      >
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <div
+            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border shadow-2xs ${
+              note.isPinned
+                ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 border-amber-200/70 dark:border-amber-800/50'
+                : 'bg-neutral-50 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border-neutral-200/70 dark:border-neutral-700'
+            }`}
+          >
+            <FileText className="w-4 h-4" />
+          </div>
+
+          {cardImages.length > 0 && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenLightbox({
+                  images: cardImages,
+                  index: 0,
+                  title: note.title || 'تصویر یادداشت',
+                });
+              }}
+              className="relative w-10 h-10 rounded-lg overflow-hidden border border-neutral-200/70 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800 shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
+              title="نمایش تصویر"
+              aria-label={
+                cardImages.length > 1
+                  ? `نمایش ${cardImages.length.toLocaleString('fa-IR')} تصویر`
+                  : 'نمایش تصویر'
+              }
+            >
+              <LazyCardThumbnail
+                src={cardImages[0]}
+                alt="تصویر یادداشت"
+                className="w-full h-full object-cover"
+              />
+              {cardImages.length > 1 && (
+                <span className="absolute bottom-0.5 left-0.5 px-1 rounded bg-black/70 text-white text-[9px] font-bold font-mono leading-tight">
+                  +{cardImages.length - 1}
+                </span>
+              )}
+            </button>
+          )}
+
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 min-w-0">
+              <h3 className="text-sm font-bold text-neutral-900 dark:text-neutral-100 group-hover:text-black dark:group-hover:text-white truncate">
+                {noteTitle}
+              </h3>
+              {note.isPinned && (
+                <Pin className="w-3.5 h-3.5 text-amber-500 fill-amber-500 shrink-0" />
+              )}
+              {noteFolder ? (
+                <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-semibold text-neutral-600 dark:text-neutral-300 shrink-0">
+                  <span
+                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                    style={{ backgroundColor: noteFolder.color || '#2563eb' }}
+                  />
+                  <span className="truncate max-w-[110px]">{noteFolder.name}</span>
+                </span>
+              ) : note.category ? (
+                <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-semibold text-neutral-600 dark:text-neutral-300 shrink-0">
+                  <span className="w-1.5 h-1.5 rounded-full bg-sky-500 shrink-0" />
+                  <span className="truncate max-w-[110px]">{note.category}</span>
+                </span>
+              ) : (
+                <span className="hidden sm:inline text-[11px] font-medium text-neutral-400 dark:text-neutral-500 shrink-0">
+                  عمومی
+                </span>
+              )}
+            </div>
+
+            <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate mt-0.5 leading-relaxed">
+              {preview ? preview : cardImages.length > 0 ? `${cardImages.length.toLocaleString('fa-IR')} تصویر` : 'بدون متن'}
             </p>
           </div>
         </div>
 
-        <div className="mt-0 mb-0 pb-0 pt-1 flex items-center justify-between shrink-0">
-          <span className="text-[10.5px] leading-none text-neutral-400 dark:text-neutral-500 font-mono">{displayDate}</span>
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="hidden md:inline text-[11px] font-mono tabular-nums text-neutral-400 dark:text-neutral-500 whitespace-nowrap">
+            {displayDate}
+          </span>
 
-          <div className="flex items-center gap-0.5">
+          <div className="flex items-center gap-0.5 shrink-0">
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 onTogglePinNote(note.id, note.isPinned);
               }}
-              className={`p-1 rounded-lg cursor-pointer ios-spring-tool focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/40 ${
+              className={`p-1.5 rounded-lg cursor-pointer ios-spring-tool ${
                 note.isPinned
-                  ? 'text-amber-500 hover:text-amber-600 dark:hover:text-amber-400'
-                  : 'text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                  ? 'text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-950/40'
+                  : 'text-neutral-400 dark:text-neutral-500 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800'
               }`}
               title={note.isPinned ? 'برداشتن سنجاق' : 'سنجاق کردن'}
               aria-label={note.isPinned ? 'برداشتن سنجاق' : 'سنجاق کردن'}
@@ -816,7 +1209,7 @@ const StandaloneNoteGridCard = memo<StandaloneNoteGridCardProps>(
                 e.stopPropagation();
                 onCopyText(preview || htmlToPreviewText(note.content), 'متن یادداشت');
               }}
-              className="p-1 text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-lg cursor-pointer ios-spring-tool focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-400/50"
+              className="p-1.5 rounded-lg text-neutral-400 dark:text-neutral-500 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer ios-spring-tool"
               title="کپی متن"
               aria-label="کپی متن"
             >
@@ -829,7 +1222,7 @@ const StandaloneNoteGridCard = memo<StandaloneNoteGridCardProps>(
                 e.stopPropagation();
                 onSelectNoteToEdit(note.id);
               }}
-              className="p-1 text-neutral-400 dark:text-neutral-500 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/50 rounded-lg cursor-pointer ios-spring-tool focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40"
+              className="p-1.5 rounded-lg text-neutral-400 dark:text-neutral-500 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/50 cursor-pointer ios-spring-tool"
               title="ویرایش در ویرایشگر پیشرفته"
               aria-label="ویرایش در ویرایشگر پیشرفته"
             >
@@ -842,7 +1235,7 @@ const StandaloneNoteGridCard = memo<StandaloneNoteGridCardProps>(
                 e.stopPropagation();
                 onRequestDelete(note);
               }}
-              className="p-1 text-neutral-400 dark:text-neutral-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded-lg cursor-pointer ios-spring-tool focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/40"
+              className="p-1.5 rounded-lg text-neutral-400 dark:text-neutral-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer ios-spring-tool"
               title="حذف"
               aria-label="حذف"
             >
@@ -850,8 +1243,7 @@ const StandaloneNoteGridCard = memo<StandaloneNoteGridCardProps>(
             </button>
           </div>
         </div>
-        </div>
-      </article>
+      </div>
     );
   }
 );
@@ -967,6 +1359,35 @@ const NotesOverviewComponent: React.FC<NotesOverviewProps> = ({
     } catch {}
   }, [sortBy]);
 
+  // Grid / List View Mode persisted in localStorage (دقیقاً مانند کتابخانه)
+  const [notesViewMode, setNotesViewMode] = useState<'grid' | 'list'>(() => {
+    try {
+      const saved = localStorage.getItem(NOTES_VIEW_MODE_STORAGE_KEY);
+      if (saved === 'list' || saved === 'grid') return saved;
+    } catch {}
+    return 'grid';
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(NOTES_VIEW_MODE_STORAGE_KEY, notesViewMode);
+    } catch {}
+  }, [notesViewMode]);
+
+  const [stickyViewMode, setStickyViewMode] = useState<'grid' | 'list'>(() => {
+    try {
+      const saved = localStorage.getItem(STICKY_VIEW_MODE_STORAGE_KEY);
+      if (saved === 'list' || saved === 'grid') return saved;
+    } catch {}
+    return 'grid';
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STICKY_VIEW_MODE_STORAGE_KEY, stickyViewMode);
+    } catch {}
+  }, [stickyViewMode]);
+
   const [stickySortBy, setStickySortBy] = useState<StickySortOption>(() => {
     try {
       const saved = localStorage.getItem(STICKY_SORT_STORAGE_KEY);
@@ -1008,22 +1429,137 @@ const NotesOverviewComponent: React.FC<NotesOverviewProps> = ({
     }
   }, [isCategorySubmenuOpen, isFileSubmenuOpen, isSortDropdownOpen]);
 
-  // Clean Reader Window Modal State (پنجره تمیز، شارپ و خلوت برای مرور و خواندن کامل)
+  // Clean Reader Window Modal State (پنجره حرفه‌ای، شارپ و کارآمد برای مطالعه عمیق)
   const [viewingItem, setViewingItem] = useState<ActiveViewerItem | null>(null);
-  const [readerFontSize, setReaderFontSize] = useState<'normal' | 'large' | 'huge'>('normal');
+  const [readerFontSize, setReaderFontSize] = useState<'sm' | 'normal' | 'large' | 'huge'>(() => {
+    try {
+      const saved = localStorage.getItem('study_reader_font_size');
+      if (saved === 'sm' || saved === 'normal' || saved === 'large' || saved === 'huge') return saved;
+    } catch {}
+    return 'normal';
+  });
+  const [readerLineSpacing, setReaderLineSpacing] = useState<'normal' | 'relaxed'>(() => {
+    try {
+      return localStorage.getItem('study_reader_line_spacing') === 'relaxed' ? 'relaxed' : 'normal';
+    } catch {}
+    return 'normal';
+  });
+  const [readerWarmTone, setReaderWarmTone] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('study_reader_warm_tone') === 'true';
+    } catch {}
+    return false;
+  });
+  const [readerExpanded, setReaderExpanded] = useState(false);
+  const [readerScrollPct, setReaderScrollPct] = useState(0);
+  const [isReaderSearchOpen, setIsReaderSearchOpen] = useState(false);
+  const [readerLocalQuery, setReaderLocalQuery] = useState('');
+  const [readerMatchCount, setReaderMatchCount] = useState(0);
+  const [readerMatchIdx, setReaderMatchIdx] = useState(0);
   const viewerBodyRef = useRef<HTMLDivElement>(null);
+  const readerSearchInputRef = useRef<HTMLInputElement>(null);
+  const filteredNotesRef = useRef<NoteItem[]>([]);
 
   useEffect(() => {
-    if (!viewingItem || !searchQuery.trim()) return;
+    try { localStorage.setItem('study_reader_font_size', readerFontSize); } catch {}
+  }, [readerFontSize]);
+
+  useEffect(() => {
+    try { localStorage.setItem('study_reader_line_spacing', readerLineSpacing); } catch {}
+  }, [readerLineSpacing]);
+
+  useEffect(() => {
+    try { localStorage.setItem('study_reader_warm_tone', String(readerWarmTone)); } catch {}
+  }, [readerWarmTone]);
+
+  const effectiveReaderQuery = (readerLocalQuery.trim() || searchQuery.trim());
+
+  const updateReaderScrollProgress = useCallback(() => {
+    const el = viewerBodyRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollHeight - el.clientHeight;
+    if (maxScroll <= 12) {
+      setReaderScrollPct(0);
+      return;
+    }
+    setReaderScrollPct(Math.min(100, Math.max(0, (el.scrollTop / maxScroll) * 100)));
+  }, []);
+
+  useEffect(() => {
+    if (!viewingItem) {
+      setIsReaderSearchOpen(false);
+      setReaderLocalQuery('');
+      setReaderMatchCount(0);
+      setReaderMatchIdx(0);
+      setReaderScrollPct(0);
+      return;
+    }
+    if (viewerBodyRef.current) {
+      viewerBodyRef.current.scrollTop = 0;
+    }
+    const timer = setTimeout(updateReaderScrollProgress, 80);
+    return () => clearTimeout(timer);
+  }, [viewingItem?.id, updateReaderScrollProgress]);
+
+  useEffect(() => {
+    if (isReaderSearchOpen) {
+      const t = setTimeout(() => readerSearchInputRef.current?.focus(), 40);
+      return () => clearTimeout(t);
+    }
+  }, [isReaderSearchOpen]);
+
+  useEffect(() => {
+    if (!viewingItem || !effectiveReaderQuery) {
+      setReaderMatchCount(0);
+      setReaderMatchIdx(0);
+      return;
+    }
     const timer = setTimeout(() => {
-      const hit = viewerBodyRef.current?.querySelector('mark');
+      const body = viewerBodyRef.current;
+      if (!body) return;
+      const marks = Array.from(body.querySelectorAll('mark'));
+      setReaderMatchCount(marks.length);
+      if (marks.length === 0) {
+        setReaderMatchIdx(0);
+        return;
+      }
+      const clampedIdx = Math.min(readerMatchIdx, marks.length - 1);
+      marks.forEach((m, i) => {
+        if (i === clampedIdx) {
+          m.setAttribute('data-reader-active', 'true');
+          m.style.outline = '2px solid var(--accent)';
+          m.style.outlineOffset = '1px';
+        } else {
+          m.removeAttribute('data-reader-active');
+          m.style.outline = '';
+          m.style.outlineOffset = '';
+        }
+      });
+      const hit = marks[clampedIdx];
       if (hit) {
         const isEco = document.documentElement.classList.contains('eco-mode');
         hit.scrollIntoView({ block: 'center', behavior: isEco ? 'auto' : 'smooth' });
       }
     }, 60);
     return () => clearTimeout(timer);
-  }, [viewingItem, searchQuery]);
+  }, [viewingItem?.id, effectiveReaderQuery, readerMatchIdx]);
+
+  const jumpReaderMatch = useCallback((delta: number) => {
+    if (readerMatchCount <= 0) return;
+    setReaderMatchIdx((prev) => (prev + delta + readerMatchCount) % readerMatchCount);
+  }, [readerMatchCount]);
+
+  useEffect(() => {
+    setReaderMatchIdx(0);
+  }, [readerLocalQuery]);
+
+  const readerTextStats = useMemo(() => {
+    if (!viewingItem) return { words: 0, minutes: 0 };
+    const plain = htmlToPreviewText(viewingItem.rawHtml || viewingItem.content || '').trim();
+    const words = plain ? plain.split(/\s+/).filter(Boolean).length : 0;
+    const minutes = words > 0 ? Math.max(1, Math.ceil(words / 170)) : 0;
+    return { words, minutes };
+  }, [viewingItem]);
 
   // Fullscreen Zoom Lightbox State
   const [lightboxState, setLightboxState] = useState<{
@@ -1101,6 +1637,11 @@ const NotesOverviewComponent: React.FC<NotesOverviewProps> = ({
           setIsSortDropdownOpen(false);
           return;
         }
+        if (isReaderSearchOpen) {
+          setIsReaderSearchOpen(false);
+          setReaderLocalQuery('');
+          return;
+        }
         if (isTaskModalOpen) setIsTaskModalOpen(false);
         if (viewingItem) setViewingItem(null);
         if (isFolderModalOpen) setIsFolderModalOpen(false);
@@ -1114,7 +1655,7 @@ const NotesOverviewComponent: React.FC<NotesOverviewProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [lightboxState, isCategorySubmenuOpen, isSortDropdownOpen, isTaskModalOpen, viewingItem, isFolderModalOpen, editingStickyNote, folderToDelete, deletingStickyNote, deletingNote, deletingTask, isConfirmClearCompletedTasksOpen]);
+  }, [lightboxState, isCategorySubmenuOpen, isSortDropdownOpen, isReaderSearchOpen, isTaskModalOpen, viewingItem, isFolderModalOpen, editingStickyNote, folderToDelete, deletingStickyNote, deletingNote, deletingTask, isConfirmClearCompletedTasksOpen]);
 
   // Persist tasks whenever changed (skip redundant initial mount write)
   const didMountTasksRef = useRef(false);
@@ -1939,19 +2480,8 @@ const NotesOverviewComponent: React.FC<NotesOverviewProps> = ({
   }, [filteredStickyNotes]);
 
   useEffect(() => {
-    if (!viewingItem || viewingItem.type !== 'sticky') return;
-    setStickyAutoAdvanceListener((nextNoteId) => {
-      const nextEntry = filteredStickyNotesRef.current.find(
-        (item) => item.note.id === nextNoteId
-      );
-      if (nextEntry) {
-        handleOpenStickyViewer(nextEntry);
-      }
-    });
-    return () => {
-      setStickyAutoAdvanceListener(null);
-    };
-  }, [viewingItem, handleOpenStickyViewer]);
+    filteredNotesRef.current = filteredNotes;
+  }, [filteredNotes]);
 
   // Open Clean Viewer for a Standalone Note
   const handleOpenNoteViewer = useCallback((note: NoteItem) => {
@@ -1970,6 +2500,85 @@ const NotesOverviewComponent: React.FC<NotesOverviewProps> = ({
       originalNote: note,
     });
   }, [folderById, folderByName]);
+
+  useEffect(() => {
+    if (!viewingItem) return;
+    setStickyAutoAdvanceListener((nextId) => {
+      if (viewingItem.type === 'sticky') {
+        const nextEntry = filteredStickyNotesRef.current.find(
+          (item) => item.note.id === nextId
+        );
+        if (nextEntry) handleOpenStickyViewer(nextEntry);
+      } else {
+        const nextNote = filteredNotesRef.current.find((n) => n.id === nextId);
+        if (nextNote) handleOpenNoteViewer(nextNote);
+      }
+    });
+    return () => {
+      setStickyAutoAdvanceListener(null);
+    };
+  }, [viewingItem, handleOpenStickyViewer, handleOpenNoteViewer]);
+
+  const readerListNav = useMemo(() => {
+    if (!viewingItem) return { index: -1, total: 0, hasPrev: false, hasNext: false };
+    if (viewingItem.type === 'sticky') {
+      const idx = filteredStickyNotes.findIndex((e) => e.note.id === viewingItem.id);
+      return {
+        index: idx,
+        total: filteredStickyNotes.length,
+        hasPrev: idx > 0,
+        hasNext: idx !== -1 && idx < filteredStickyNotes.length - 1,
+      };
+    }
+    const idx = filteredNotes.findIndex((n) => n.id === viewingItem.id);
+    return {
+      index: idx,
+      total: filteredNotes.length,
+      hasPrev: idx > 0,
+      hasNext: idx !== -1 && idx < filteredNotes.length - 1,
+    };
+  }, [viewingItem, filteredStickyNotes, filteredNotes]);
+
+  const navigateReaderItem = useCallback((delta: number) => {
+    if (!viewingItem) return;
+    if (viewingItem.type === 'sticky') {
+      const idx = filteredStickyNotes.findIndex((e) => e.note.id === viewingItem.id);
+      const target = idx !== -1 ? filteredStickyNotes[idx + delta] : undefined;
+      if (target) handleOpenStickyViewer(target);
+      return;
+    }
+    const idx = filteredNotes.findIndex((n) => n.id === viewingItem.id);
+    const target = idx !== -1 ? filteredNotes[idx + delta] : undefined;
+    if (target) handleOpenNoteViewer(target);
+  }, [viewingItem, filteredStickyNotes, filteredNotes, handleOpenStickyViewer, handleOpenNoteViewer]);
+
+  useEffect(() => {
+    if (!viewingItem) return;
+    const onReaderKey = (e: KeyboardEvent) => {
+      if (lightboxState) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setIsReaderSearchOpen(true);
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable);
+      if (isTyping) return;
+      if (e.key === 'ArrowRight' && readerListNav.hasPrev) {
+        e.preventDefault();
+        navigateReaderItem(-1);
+      } else if (e.key === 'ArrowLeft' && readerListNav.hasNext) {
+        e.preventDefault();
+        navigateReaderItem(1);
+      }
+    };
+    window.addEventListener('keydown', onReaderKey);
+    return () => window.removeEventListener('keydown', onReaderKey);
+  }, [viewingItem, lightboxState, readerListNav.hasPrev, readerListNav.hasNext, navigateReaderItem]);
 
   // Open Edit Drawer for Sticky Note
   const handleOpenEditStickyNote = useCallback((entry: FileStickyNoteEntry, e?: React.MouseEvent) => {
@@ -2122,6 +2731,13 @@ const NotesOverviewComponent: React.FC<NotesOverviewProps> = ({
     setFolderToDelete(null);
     showCopyToast('پوشه حذف شد');
   };
+
+  const isFloatingPlayerVisible = Boolean(
+    stickySpeech.activeNoteId &&
+      stickySpeech.status !== 'idle' &&
+      !viewingItem &&
+      !editingStickyNote
+  );
 
   return (
     <div className="flex-1 flex flex-col h-full bg-[#f1f2f4] dark:bg-neutral-950 overflow-hidden relative select-none font-sans" dir="rtl">
@@ -2948,6 +3564,48 @@ const NotesOverviewComponent: React.FC<NotesOverviewProps> = ({
                   )}
                 </div>
 
+                {/* Grid / List View Switcher (matching Library) */}
+                {(activeTab === 'notes' || activeTab === 'sticky-notes') && (() => {
+                  const currentViewMode = activeTab === 'sticky-notes' ? stickyViewMode : notesViewMode;
+                  const setCurrentViewMode = activeTab === 'sticky-notes' ? setStickyViewMode : setNotesViewMode;
+                  return (
+                    <div
+                      role="group"
+                      aria-label={activeTab === 'sticky-notes' ? 'حالت نمایش استیکی‌نوت‌ها' : 'حالت نمایش یادداشت‌ها'}
+                      className="inline-flex items-center gap-0.5 p-1 bg-neutral-100/90 dark:bg-neutral-800/80 border border-neutral-200/70 dark:border-neutral-700/60 rounded-xl h-9.5 shrink-0"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={currentViewMode === 'grid'}
+                        onClick={() => setCurrentViewMode('grid')}
+                        className={`w-7.5 h-7.5 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
+                          currentViewMode === 'grid'
+                            ? 'bg-white dark:bg-neutral-900 text-neutral-950 dark:text-white shadow-xs'
+                            : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
+                        }`}
+                        title="نمایش شبکه‌ای"
+                        aria-label="نمایش شبکه‌ای"
+                      >
+                        <LayoutGrid className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={currentViewMode === 'list'}
+                        onClick={() => setCurrentViewMode('list')}
+                        className={`w-7.5 h-7.5 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
+                          currentViewMode === 'list'
+                            ? 'bg-white dark:bg-neutral-900 text-neutral-950 dark:text-white shadow-xs'
+                            : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
+                        }`}
+                        title="نمایش لیستی"
+                        aria-label="نمایش لیستی"
+                      >
+                        <List className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })()}
+
                 {/* Filter Reset Button */}
                 {((activeTab === 'notes' && (selectedFolderId !== 'all' || searchQuery || sortBy !== 'newest')) ||
                   (activeTab === 'sticky-notes' && (selectedFileId !== 'all' || searchQuery || stickySortBy !== 'newest'))) && (
@@ -2981,7 +3639,11 @@ const NotesOverviewComponent: React.FC<NotesOverviewProps> = ({
       <main
         ref={mainScrollRef}
         style={{ animationDelay: '35ms' }}
-        className={`tab-section-rise flex-1 [scrollbar-gutter:stable] ${activeTab === 'tasks' ? 'overflow-hidden flex flex-col px-4 sm:px-8 py-5 min-h-0 bg-[#f1f2f4] dark:bg-neutral-950' : 'overflow-y-auto px-4 sm:px-8 py-5'} relative z-0`}
+        className={`tab-section-rise flex-1 [scrollbar-gutter:stable] ${
+          activeTab === 'tasks'
+            ? 'overflow-hidden flex flex-col px-4 sm:px-8 py-5 min-h-0 bg-[#f1f2f4] dark:bg-neutral-950'
+            : `overflow-y-auto px-4 sm:px-8 pt-5 ${isFloatingPlayerVisible ? 'pb-56' : 'pb-6'}`
+        } relative z-0`}
       >
         <div className={`w-full max-w-6xl mx-auto ${activeTab === 'tasks' ? 'flex-1 flex flex-col min-h-0 h-full' : ''}`}>
           {activeTab === 'tasks' ? (
@@ -3141,6 +3803,7 @@ const NotesOverviewComponent: React.FC<NotesOverviewProps> = ({
                                     onClick={() => handleOpenEditTaskModal(task)}
                                     className="p-1.5 text-neutral-400 dark:text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-lg cursor-pointer transition-colors ios-spring-btn"
                                     title="ویرایش"
+                                    aria-label="ویرایش تسک"
                                   >
                                     <Edit2 className="w-3.5 h-3.5" />
                                   </button>
@@ -3149,6 +3812,7 @@ const NotesOverviewComponent: React.FC<NotesOverviewProps> = ({
                                     onClick={() => setDeletingTask(task)}
                                     className="p-1.5 text-neutral-400 dark:text-neutral-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded-lg cursor-pointer transition-colors ios-spring-btn"
                                     title="حذف"
+                                    aria-label="حذف تسک"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
@@ -3289,6 +3953,7 @@ const NotesOverviewComponent: React.FC<NotesOverviewProps> = ({
                                 onClick={() => handleToggleTask(task.id)}
                                 className="p-1.5 text-neutral-400 hover:text-white hover:bg-neutral-800 rounded-lg cursor-pointer transition-colors ios-spring-btn"
                                 title="بازگردانی به لیست کارهای فعال"
+                                aria-label="بازگردانی به لیست کارهای فعال"
                               >
                                 <RotateCcw className="w-3.5 h-3.5" />
                               </button>
@@ -3297,6 +3962,7 @@ const NotesOverviewComponent: React.FC<NotesOverviewProps> = ({
                                 onClick={() => setDeletingTask(task)}
                                 className="p-1.5 text-neutral-400 hover:text-rose-400 hover:bg-rose-950/40 rounded-lg cursor-pointer transition-colors ios-spring-btn"
                                 title="حذف تسک"
+                                aria-label="حذف تسک"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -3493,33 +4159,63 @@ const NotesOverviewComponent: React.FC<NotesOverviewProps> = ({
                         : stickyCardLimit;
                     return (
                       <>
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4.5">
-                          {filteredStickyNotes.slice(0, effectiveStickyLimit).map((entry, idx) => {
-                            const key = `${entry.fileId}-${entry.note.id}-${entry.note.pageNumber || 1}-${idx}`;
-                            const { rawContent, displayTitle } = getStickyDisplayData(entry.note);
+                        {stickyViewMode === 'grid' ? (
+                          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4.5">
+                            {filteredStickyNotes.slice(0, effectiveStickyLimit).map((entry, idx) => {
+                              const key = `${entry.fileId}-${entry.note.id}-${entry.note.pageNumber || 1}-${idx}`;
+                              const { rawContent, displayTitle } = getStickyDisplayData(entry.note);
 
-                            return (
-                              <StickyNoteGridCard
-                                key={key}
-                                entry={entry}
-                                rawContent={rawContent}
-                                displayTitle={displayTitle}
-                                speechStatus={
-                                  stickySpeech.activeNoteId === entry.note.id
-                                    ? stickySpeech.status
-                                    : 'idle'
-                                }
-                                onOpenViewer={handleOpenStickyViewer}
-                                onOpenFileAtPage={onOpenFileAtPage}
-                                onCopyText={handleCopyText}
-                                onToggleSpeak={handleToggleStickySpeak}
-                                onOpenEdit={handleOpenEditStickyNote}
-                                onRequestDelete={setDeletingStickyNote}
-                                onOpenLightbox={setLightboxState}
-                              />
-                            );
-                          })}
-                        </div>
+                              return (
+                                <StickyNoteGridCard
+                                  key={key}
+                                  entry={entry}
+                                  rawContent={rawContent}
+                                  displayTitle={displayTitle}
+                                  speechStatus={
+                                    stickySpeech.activeNoteId === entry.note.id
+                                      ? stickySpeech.status
+                                      : 'idle'
+                                  }
+                                  onOpenViewer={handleOpenStickyViewer}
+                                  onOpenFileAtPage={onOpenFileAtPage}
+                                  onCopyText={handleCopyText}
+                                  onToggleSpeak={handleToggleStickySpeak}
+                                  onOpenEdit={handleOpenEditStickyNote}
+                                  onRequestDelete={setDeletingStickyNote}
+                                  onOpenLightbox={setLightboxState}
+                                />
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl shadow-[0_4px_16px_-4px_rgba(0,0,0,0.05)] dark:shadow-[0_8px_22px_-4px_rgba(0,0,0,0.45)] divide-y divide-neutral-100 dark:divide-neutral-800/80">
+                            {filteredStickyNotes.slice(0, effectiveStickyLimit).map((entry, idx) => {
+                              const key = `${entry.fileId}-${entry.note.id}-${entry.note.pageNumber || 1}-${idx}`;
+                              const { rawContent, displayTitle } = getStickyDisplayData(entry.note);
+
+                              return (
+                                <StickyNoteListRow
+                                  key={key}
+                                  entry={entry}
+                                  rawContent={rawContent}
+                                  displayTitle={displayTitle}
+                                  speechStatus={
+                                    stickySpeech.activeNoteId === entry.note.id
+                                      ? stickySpeech.status
+                                      : 'idle'
+                                  }
+                                  onOpenViewer={handleOpenStickyViewer}
+                                  onOpenFileAtPage={onOpenFileAtPage}
+                                  onCopyText={handleCopyText}
+                                  onToggleSpeak={handleToggleStickySpeak}
+                                  onOpenEdit={handleOpenEditStickyNote}
+                                  onRequestDelete={setDeletingStickyNote}
+                                  onOpenLightbox={setLightboxState}
+                                />
+                              );
+                            })}
+                          </div>
+                        )}
                         {effectiveStickyLimit < filteredStickyNotes.length && (
                           <div ref={stickyLoadMoreRef} className="pt-5 flex justify-center">
                             <button
@@ -3718,30 +4414,57 @@ const NotesOverviewComponent: React.FC<NotesOverviewProps> = ({
                 </div>
               ) : (
                 <>
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4.5">
-                    {filteredNotes.slice(0, noteCardLimit).map((note) => {
-                      const noteFolder =
-                        (note.folderId ? folderById.get(note.folderId) : undefined) ||
-                        (note.category ? folderByName.get(note.category.trim().toLowerCase()) : undefined);
-                      const { preview, images: cardImages } = getNoteDisplayData(note);
+                  {notesViewMode === 'grid' ? (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4.5">
+                      {filteredNotes.slice(0, noteCardLimit).map((note) => {
+                        const noteFolder =
+                          (note.folderId ? folderById.get(note.folderId) : undefined) ||
+                          (note.category ? folderByName.get(note.category.trim().toLowerCase()) : undefined);
+                        const { preview, images: cardImages } = getNoteDisplayData(note);
 
-                      return (
-                        <StandaloneNoteGridCard
-                          key={note.id}
-                          note={note}
-                          noteFolder={noteFolder}
-                          preview={preview}
-                          cardImages={cardImages}
-                          onOpenViewer={handleOpenNoteViewer}
-                          onTogglePinNote={onTogglePinNote}
-                          onCopyText={handleCopyText}
-                          onSelectNoteToEdit={onSelectNoteToEdit}
-                          onRequestDelete={setDeletingNote}
-                          onOpenLightbox={setLightboxState}
-                        />
-                      );
-                    })}
-                  </div>
+                        return (
+                          <StandaloneNoteGridCard
+                            key={note.id}
+                            note={note}
+                            noteFolder={noteFolder}
+                            preview={preview}
+                            cardImages={cardImages}
+                            onOpenViewer={handleOpenNoteViewer}
+                            onTogglePinNote={onTogglePinNote}
+                            onCopyText={handleCopyText}
+                            onSelectNoteToEdit={onSelectNoteToEdit}
+                            onRequestDelete={setDeletingNote}
+                            onOpenLightbox={setLightboxState}
+                          />
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl shadow-[0_4px_16px_-4px_rgba(0,0,0,0.05)] dark:shadow-[0_8px_22px_-4px_rgba(0,0,0,0.45)] divide-y divide-neutral-100 dark:divide-neutral-800/80">
+                      {filteredNotes.slice(0, noteCardLimit).map((note) => {
+                        const noteFolder =
+                          (note.folderId ? folderById.get(note.folderId) : undefined) ||
+                          (note.category ? folderByName.get(note.category.trim().toLowerCase()) : undefined);
+                        const { preview, images: cardImages } = getNoteDisplayData(note);
+
+                        return (
+                          <StandaloneNoteListRow
+                            key={note.id}
+                            note={note}
+                            noteFolder={noteFolder}
+                            preview={preview}
+                            cardImages={cardImages}
+                            onOpenViewer={handleOpenNoteViewer}
+                            onTogglePinNote={onTogglePinNote}
+                            onCopyText={handleCopyText}
+                            onSelectNoteToEdit={onSelectNoteToEdit}
+                            onRequestDelete={setDeletingNote}
+                            onOpenLightbox={setLightboxState}
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
                   {noteCardLimit < filteredNotes.length && (
                     <div ref={noteLoadMoreRef} className="pt-5 flex justify-center">
                       <button
@@ -3768,391 +4491,578 @@ const NotesOverviewComponent: React.FC<NotesOverviewProps> = ({
           POPUP MODALS & DIALOGS
           ======================================================== */}
 
-      {/* Clean Reader Modal (پنجره خلوت، کاملاً شارپ و با وضوح بالا برای خواندن استیکی‌نوت یا یادداشت) */}
-      {viewingItem && typeof document !== 'undefined' && createPortal(
-        <div
-          className="fixed inset-0 z-[9999] bg-black/60 dark:bg-black/75 backdrop-blur-2xs flex items-center justify-center p-2 sm:p-4 md:p-6 overflow-y-auto animate-in fade-in duration-150"
-          onClick={() => setViewingItem(null)}
-          dir="rtl"
-        >
+      {/* Clean Reader Modal (پنجره حرفه‌ای، آرام و کارآمد برای مطالعه عمیق استیکی‌نوت و یادداشت) */}
+      {viewingItem && typeof document !== 'undefined' && (() => {
+        const viewerSpeechText = buildStickySpeechText(
+          viewingItem.title,
+          viewingItem.rawHtml || viewingItem.content
+        );
+        const isViewerSpeechActive = stickySpeech.activeNoteId === viewingItem.id;
+        const isViewerSpeechPlaying = isViewerSpeechActive && stickySpeech.status === 'playing';
+        const isViewerSpeechLoading = isViewerSpeechActive && stickySpeech.status === 'loading';
+
+        const handleToggleViewerSpeech = () => {
+          if (!viewerSpeechText) return;
+          if (viewingItem.type === 'sticky' && viewingItem.originalEntry) {
+            handleToggleStickySpeak(
+              viewingItem.originalEntry,
+              viewingItem.title,
+              viewingItem.rawHtml || viewingItem.content
+            );
+            return;
+          }
+          if (viewingItem.type === 'note') {
+            const queueSource = filteredNotes.length > 0
+              ? filteredNotes
+              : viewingItem.originalNote
+                ? [viewingItem.originalNote]
+                : [];
+            if (queueSource.length > 0) {
+              setStickySpeechQueue(
+                queueSource.map((n) => ({
+                  id: n.id,
+                  title: n.title || 'بدون عنوان',
+                  text: buildStickySpeechText(n.title, n.content),
+                }))
+              );
+            }
+          }
+          void toggleStickySpeech(viewingItem.id, viewerSpeechText);
+        };
+
+        const bodyFontClass =
+          readerFontSize === 'sm'
+            ? 'text-[13px] sm:text-[13.5px]'
+            : readerFontSize === 'normal'
+              ? 'text-[14.5px] sm:text-[15.5px]'
+              : readerFontSize === 'large'
+                ? 'text-[16.5px] sm:text-[18px]'
+                : 'text-[19px] sm:text-[21px]';
+        const bodyLeadingClass =
+          readerLineSpacing === 'relaxed' ? 'leading-[2.3]' : 'leading-[1.95]';
+
+        return createPortal(
           <div
-            className="bg-white border border-neutral-200 dark:bg-neutral-900 dark:border-neutral-800 rounded-3xl max-w-xl w-full p-4 sm:p-5 shadow-[0_24px_60px_-8px_rgba(0,0,0,0.28)] dark:shadow-[0_24px_60px_-8px_rgba(0,0,0,0.75)] flex flex-col max-h-[min(82vh,680px)] overflow-hidden my-auto shrink-0 animate-ios-modal select-none"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[9999] bg-black/60 dark:bg-black/75 backdrop-blur-2xs flex items-center justify-center p-2 sm:p-4 md:p-6 overflow-y-auto animate-in fade-in duration-150"
+            onClick={() => setViewingItem(null)}
+            dir="rtl"
           >
-            {/* Modal Header */}
-            <div className="flex items-center justify-between pb-3 shrink-0 gap-3">
-              <div className="flex items-center gap-2 min-w-0">
-                <span
-                  className="w-3 h-3 rounded-full shrink-0"
-                  style={{ backgroundColor: viewingItem.color || '#2563eb' }}
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="clean-reader-title"
+              className={`rounded-3xl w-full shadow-[0_24px_60px_-8px_rgba(0,0,0,0.3)] dark:shadow-[0_24px_60px_-8px_rgba(0,0,0,0.78)] flex flex-col overflow-hidden my-auto shrink-0 animate-ios-modal select-none transition-[max-width,height] duration-200 border ${
+                readerExpanded
+                  ? 'max-w-4xl h-[min(92vh,880px)]'
+                  : 'max-w-2xl max-h-[min(86vh,760px)]'
+              } ${
+                readerWarmTone
+                  ? 'bg-[#faf5ea] border-[#e8dec7] dark:bg-[#1e1a15] dark:border-[#3a3228]'
+                  : 'bg-white border-neutral-200 dark:bg-neutral-900 dark:border-neutral-800'
+              }`}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Modal Header */}
+              <div className="flex items-center justify-between px-4 sm:px-6 pt-4 pb-3 shrink-0 gap-2 flex-wrap">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className="w-3 h-3 rounded-full shrink-0"
+                    style={{ backgroundColor: viewingItem.color || 'var(--accent)' }}
+                  />
+                  <div className="flex items-center gap-2 min-w-0 truncate">
+                    <span className="text-xs sm:text-sm font-bold text-neutral-800 dark:text-neutral-200 truncate">
+                      {viewingItem.sourceLabel}
+                    </span>
+                    {viewingItem.pageNumber && (
+                      <span
+                        className="px-2 py-0.5 rounded-md text-[11px] font-black font-mono shrink-0 text-black"
+                        style={{
+                          backgroundColor: viewingItem.color || '#fef08a',
+                          color: '#000000',
+                        }}
+                      >
+                        ص {viewingItem.pageNumber}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Reader Toolbar */}
+                <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                  <button
+                    type="button"
+                    disabled={!viewerSpeechText}
+                    onClick={handleToggleViewerSpeech}
+                    aria-pressed={isViewerSpeechPlaying}
+                    className={`h-9 px-3 rounded-xl flex items-center gap-1.5 text-xs font-bold cursor-pointer transition-colors disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap ${
+                      isViewerSpeechPlaying || isViewerSpeechLoading
+                        ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-950'
+                        : 'bg-black/[0.045] hover:bg-black/[0.08] text-neutral-800 dark:bg-white/[0.07] dark:hover:bg-white/[0.12] dark:text-neutral-100'
+                    }`}
+                    title={isViewerSpeechPlaying ? 'مکث خواندن صوتی' : 'خواندن صوتی متن'}
+                    aria-label={isViewerSpeechPlaying ? 'مکث خواندن صوتی' : 'خواندن صوتی متن'}
+                  >
+                    {isViewerSpeechLoading ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : isViewerSpeechPlaying ? (
+                      <Pause className="w-3.5 h-3.5 fill-current" />
+                    ) : (
+                      <Volume2 className="w-3.5 h-3.5" />
+                    )}
+                    <span className="hidden sm:inline">{isViewerSpeechPlaying ? 'مکث' : 'پخش صدا'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsReaderSearchOpen((prev) => !prev)}
+                    aria-pressed={isReaderSearchOpen}
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer transition-colors ${
+                      isReaderSearchOpen
+                        ? 'tts-btn-active'
+                        : 'text-neutral-600 dark:text-neutral-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.08]'
+                    }`}
+                    title="جستجو داخل متن (Ctrl+F)"
+                    aria-label="جستجو داخل متن"
+                  >
+                    <Search className="w-4 h-4" />
+                  </button>
+
+                  {/* Font Size Segmented Control */}
+                  <div className="flex items-center gap-0.5 bg-black/[0.045] dark:bg-white/[0.06] p-0.5 rounded-xl text-[11px] font-bold text-neutral-600 dark:text-neutral-300">
+                    {([
+                      { id: 'sm', label: 'A-', title: 'فونت کوچک' },
+                      { id: 'normal', label: 'A', title: 'فونت استاندارد' },
+                      { id: 'large', label: 'A+', title: 'فونت بزرگ' },
+                      { id: 'huge', label: 'A++', title: 'فونت بسیار بزرگ' },
+                    ] as const).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setReaderFontSize(opt.id)}
+                        className={`h-8 px-2 rounded-[10px] transition-colors cursor-pointer ${
+                          readerFontSize === opt.id
+                            ? 'bg-white dark:bg-neutral-800 text-neutral-950 dark:text-white shadow-2xs font-extrabold'
+                            : 'hover:text-neutral-950 dark:hover:text-white'
+                        }`}
+                        title={opt.title}
+                        aria-label={opt.title}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setReaderLineSpacing((prev) => (prev === 'normal' ? 'relaxed' : 'normal'))}
+                    aria-pressed={readerLineSpacing === 'relaxed'}
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer transition-colors ${
+                      readerLineSpacing === 'relaxed'
+                        ? 'tts-btn-active'
+                        : 'text-neutral-600 dark:text-neutral-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.08]'
+                    }`}
+                    title={readerLineSpacing === 'relaxed' ? 'فاصله خطوط عادی' : 'فاصله خطوط بازتر'}
+                    aria-label="تنظیم فاصله خطوط"
+                  >
+                    <AlignJustify className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setReaderWarmTone((prev) => !prev)}
+                    aria-pressed={readerWarmTone}
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer transition-colors ${
+                      readerWarmTone
+                        ? 'bg-amber-200/70 text-amber-900 dark:bg-amber-500/20 dark:text-amber-300'
+                        : 'text-neutral-600 dark:text-neutral-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.08]'
+                    }`}
+                    title={readerWarmTone ? 'پس‌زمینه عادی' : 'حالت مطالعه گرم و آرام برای چشم'}
+                    aria-label="حالت مطالعه گرم"
+                  >
+                    <Sun className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setReaderExpanded((prev) => !prev)}
+                    aria-pressed={readerExpanded}
+                    className="hidden sm:flex w-9 h-9 rounded-xl items-center justify-center cursor-pointer transition-colors text-neutral-600 dark:text-neutral-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.08]"
+                    title={readerExpanded ? 'اندازه معمولی پنجره' : 'بزرگ‌کردن پنجره مطالعه'}
+                    aria-label={readerExpanded ? 'اندازه معمولی پنجره' : 'بزرگ‌کردن پنجره مطالعه'}
+                  >
+                    {readerExpanded ? (
+                      <Minimize2 className="w-4 h-4" />
+                    ) : (
+                      <Maximize2 className="w-4 h-4" />
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setViewingItem(null)}
+                    className="w-9 h-9 rounded-xl bg-black/[0.045] hover:bg-black/[0.09] dark:bg-white/[0.07] dark:hover:bg-white/[0.14] text-neutral-600 dark:text-neutral-300 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                    title="بستن پنجره (Esc)"
+                    aria-label="بستن پنجره"
+                  >
+                    <X className="w-4.5 h-4.5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Razor-thin Reading Progress Bar */}
+              <div className="h-[2px] w-full bg-black/[0.05] dark:bg-white/[0.06] shrink-0 overflow-hidden">
+                <div
+                  className="h-full transition-[width] duration-150 ease-out"
+                  style={{
+                    width: `${readerScrollPct}%`,
+                    backgroundColor: 'var(--accent)',
+                  }}
                 />
-                <div className="flex items-center gap-1.5 truncate">
-                  <span className="text-xs sm:text-sm font-bold text-neutral-800 dark:text-neutral-200 truncate">
-                    {viewingItem.sourceLabel}
-                  </span>
-                  {viewingItem.pageNumber && (
-                    <span
-                      className="px-2 py-0.5 rounded-md text-[11px] font-black font-mono shrink-0 shadow-2xs text-black"
-                      style={{
-                        backgroundColor: viewingItem.color || '#fef08a',
-                        color: '#000000',
-                      }}
-                    >
-                      صفحه {viewingItem.pageNumber}
+              </div>
+
+              {/* Collapsible In-Reader Search Bar */}
+              {isReaderSearchOpen && (
+                <div className="px-4 sm:px-6 py-2.5 border-b border-black/[0.06] dark:border-white/[0.08] flex items-center gap-2 shrink-0 bg-black/[0.02] dark:bg-white/[0.02]">
+                  <Search className="w-4 h-4 text-neutral-400 shrink-0" />
+                  <input
+                    ref={readerSearchInputRef}
+                    type="text"
+                    value={readerLocalQuery}
+                    onChange={(e) => setReaderLocalQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        jumpReaderMatch(e.shiftKey ? -1 : 1);
+                      }
+                    }}
+                    placeholder="جستجو در همین متن..."
+                    className="flex-1 min-w-0 bg-transparent text-xs sm:text-sm text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 focus:outline-none"
+                    dir="rtl"
+                  />
+                  {effectiveReaderQuery && (
+                    <span className="text-[11px] font-mono tabular-nums text-neutral-500 dark:text-neutral-400 whitespace-nowrap">
+                      {readerMatchCount > 0 ? `${readerMatchIdx + 1} از ${readerMatchCount}` : 'بدون نتیجه'}
                     </span>
                   )}
+                  <button
+                    type="button"
+                    disabled={readerMatchCount === 0}
+                    onClick={() => jumpReaderMatch(-1)}
+                    className="w-7 h-7 rounded-lg hover:bg-black/[0.06] dark:hover:bg-white/[0.1] disabled:opacity-30 flex items-center justify-center cursor-pointer text-neutral-600 dark:text-neutral-300"
+                    title="نتیجه قبلی"
+                    aria-label="نتیجه قبلی"
+                  >
+                    <ChevronUp className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={readerMatchCount === 0}
+                    onClick={() => jumpReaderMatch(1)}
+                    className="w-7 h-7 rounded-lg hover:bg-black/[0.06] dark:hover:bg-white/[0.1] disabled:opacity-30 flex items-center justify-center cursor-pointer text-neutral-600 dark:text-neutral-300"
+                    title="نتیجه بعدی"
+                    aria-label="نتیجه بعدی"
+                  >
+                    <ChevronDown className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReaderLocalQuery('');
+                      setIsReaderSearchOpen(false);
+                    }}
+                    className="w-7 h-7 rounded-lg hover:bg-black/[0.06] dark:hover:bg-white/[0.1] flex items-center justify-center cursor-pointer text-neutral-500"
+                    title="بستن جستجو"
+                    aria-label="بستن جستجو"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-              </div>
+              )}
 
-              {/* Font Size Adjusters, Voice Read-Aloud & Close */}
-              <div className="flex items-center gap-2 shrink-0">
-                {viewingItem.type === 'sticky' && (() => {
-                  const vSpeechText = buildStickySpeechText(
-                    viewingItem.title,
-                    viewingItem.rawHtml || viewingItem.content
-                  );
-                  const isActive = stickySpeech.activeNoteId === viewingItem.id;
-                  const isPlaying = isActive && stickySpeech.status === 'playing';
-                  const isLoading = isActive && stickySpeech.status === 'loading';
-                  return (
-                    <button
-                      type="button"
-                      disabled={!vSpeechText}
-                      onClick={() => {
-                        if (viewingItem.originalEntry) {
-                          handleToggleStickySpeak(
-                            viewingItem.originalEntry,
-                            viewingItem.title,
-                            viewingItem.rawHtml || viewingItem.content
-                          );
-                        } else {
-                          void toggleStickySpeech(viewingItem.id, vSpeechText);
-                        }
-                      }}
-                      className={`h-9 px-2.5 rounded-xl flex items-center gap-1.5 text-xs font-bold cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-                        isPlaying || isLoading
-                          ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-950'
-                          : 'bg-neutral-100 hover:bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:hover:bg-neutral-700 dark:text-neutral-200'
-                      }`}
-                      title={isPlaying ? 'مکث خواندن صوتی' : 'خواندن صوتی'}
-                      aria-label={isPlaying ? 'مکث خواندن صوتی' : 'خواندن صوتی'}
+              {/* Integrated Voice Player (for BOTH sticky notes and standalone notes) */}
+              {isViewerSpeechActive && stickySpeech.status !== 'idle' && (
+                <div className="border-b border-black/[0.06] dark:border-white/[0.08] shrink-0">
+                  <StickySpeechBar
+                    noteId={viewingItem.id}
+                    speechText={viewerSpeechText}
+                    speech={stickySpeech}
+                    embedded
+                  />
+                </div>
+              )}
+
+              {/* Scrollable Editorial Reading Body */}
+              <div
+                ref={viewerBodyRef}
+                onScroll={updateReaderScrollProgress}
+                className="overflow-y-auto flex-1 min-h-0 px-5 sm:px-8 py-5 sm:py-6 custom-column-scroll select-text"
+                dir="rtl"
+              >
+                <div className={`mx-auto space-y-4 ${readerExpanded ? 'max-w-[70ch]' : 'max-w-full'}`}>
+                  <div className="space-y-1.5">
+                    <h2
+                      id="clean-reader-title"
+                      className="text-lg sm:text-xl font-black text-neutral-950 dark:text-neutral-100 leading-snug tracking-tight text-right"
                     >
-                      {isLoading ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : isPlaying ? (
-                        <Pause className="w-3.5 h-3.5 fill-current" />
+                      <HighlightedText text={viewingItem.title} query={effectiveReaderQuery} />
+                    </h2>
+                    {(readerTextStats.words > 0 || readerListNav.total > 1) && (
+                      <div className="flex items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400 flex-wrap">
+                        {readerTextStats.words > 0 && (
+                          <span className="tabular-nums">{readerTextStats.words} کلمه</span>
+                        )}
+                        {readerTextStats.minutes > 0 && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums">حدود {readerTextStats.minutes} دقیقه مطالعه</span>
+                          </>
+                        )}
+                        {readerListNav.total > 1 && readerListNav.index !== -1 && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums">
+                              مورد {readerListNav.index + 1} از {readerListNav.total}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {viewingItem.type === 'sticky' ? (
+                    <div
+                      className="sticky-paper-box px-5 py-4 sm:px-6 sm:py-5 rounded-2xl border border-black/12 select-text shadow-[0_6px_18px_-4px_rgba(0,0,0,0.1),0_2px_4px_-1px_rgba(0,0,0,0.05)] flex flex-col justify-start items-start text-right w-full"
+                      style={{
+                        backgroundColor: viewingItem.color || '#fef08a',
+                        color: '#0a0a0a',
+                      }}
+                      dir="rtl"
+                    >
+                      {viewingItem.rawHtml ? (
+                        <div
+                          dangerouslySetInnerHTML={{
+                            __html: effectiveReaderQuery
+                              ? highlightHtmlContent(viewingItem.rawHtml, effectiveReaderQuery)
+                              : viewingItem.rawHtml,
+                          }}
+                          className={`study-rich-content font-sans text-right w-full break-words text-neutral-950 ${
+                            viewingItem.isBold ? 'font-extrabold' : 'font-normal'
+                          } ${bodyFontClass} ${bodyLeadingClass}`}
+                          dir="rtl"
+                          style={{ color: '#0a0a0a' }}
+                        />
                       ) : (
-                        <Volume2 className="w-3.5 h-3.5" />
+                        <div
+                          className={`whitespace-pre-wrap font-sans text-right w-full break-words text-neutral-950 ${
+                            viewingItem.isBold ? 'font-extrabold' : 'font-normal'
+                          } ${bodyFontClass} ${bodyLeadingClass}`}
+                          dir="rtl"
+                          style={{ color: '#0a0a0a' }}
+                        >
+                          {viewingItem.content ? (
+                            <HighlightedText text={viewingItem.content} query={effectiveReaderQuery} />
+                          ) : (
+                            <span className="text-neutral-500 italic">بدون متن</span>
+                          )}
+                        </div>
                       )}
-                      <span className="hidden sm:inline">{isPlaying ? 'مکث' : 'پخش'}</span>
-                    </button>
-                  );
-                })()}
 
-                <div className="flex items-center gap-0.5 bg-neutral-100 dark:bg-neutral-800 p-1 rounded-xl text-xs font-bold text-neutral-600 dark:text-neutral-300">
-                  <button
-                    type="button"
-                    onClick={() => setReaderFontSize('normal')}
-                    className={`px-2 py-1 rounded-lg transition-colors cursor-pointer text-xs ${
-                      readerFontSize === 'normal'
-                        ? 'bg-white dark:bg-neutral-700 text-neutral-900 dark:text-white shadow-2xs font-extrabold'
-                        : 'hover:text-neutral-900 dark:hover:text-white'
-                    }`}
-                    title="اندازه فونت استاندارد (پیش‌فرض)"
-                  >
-                    A
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setReaderFontSize('large')}
-                    className={`px-2 py-1 rounded-lg transition-colors cursor-pointer text-[13px] ${
-                      readerFontSize === 'large'
-                        ? 'bg-white dark:bg-neutral-700 text-neutral-900 dark:text-white shadow-2xs font-extrabold'
-                        : 'hover:text-neutral-900 dark:hover:text-white'
-                    }`}
-                    title="اندازه فونت بزرگ"
-                  >
-                    A+
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setReaderFontSize('huge')}
-                    className={`px-2 py-1 rounded-lg transition-colors cursor-pointer text-[14px] ${
-                      readerFontSize === 'huge'
-                        ? 'bg-white dark:bg-neutral-700 text-neutral-900 dark:text-white shadow-2xs font-extrabold'
-                        : 'hover:text-neutral-900 dark:hover:text-white'
-                    }`}
-                    title="اندازه فونت بسیار بزرگ"
-                  >
-                    A++
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setViewingItem(null)}
-                  className="w-9.5 h-9.5 rounded-xl bg-neutral-100 dark:bg-neutral-800 hover:bg-rose-500 hover:text-white dark:hover:bg-rose-600 text-neutral-600 dark:text-neutral-300 flex items-center justify-center cursor-pointer transition-colors shrink-0 ios-spring-btn"
-                  title="خروج و بستن پنجره (Esc)"
-                  aria-label="خروج و بستن پنجره"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-
-            {viewingItem.type === 'sticky' && (
-              <StickySpeechBar
-                noteId={viewingItem.id}
-                speechText={buildStickySpeechText(
-                  viewingItem.title,
-                  viewingItem.rawHtml || viewingItem.content
-                )}
-                speech={stickySpeech}
-                compact
-              />
-            )}
-
-            {/* Modal Title & Content Body (Scrollable with min-h-0 so it NEVER overflows!) */}
-            <div ref={viewerBodyRef} className="overflow-y-auto flex-1 min-h-0 space-y-3 pl-1 pr-0.5 custom-column-scroll select-text mt-3" dir="rtl">
-              <h2 className="text-base sm:text-lg font-black text-neutral-950 dark:text-neutral-100 leading-snug tracking-tight text-right w-full">
-                <HighlightedText text={viewingItem.title} query={searchQuery} />
-              </h2>
-
-              {viewingItem.type === 'sticky' ? (
-                /* Styled Sticky Note Card Box with authentic paper look & high contrast */
-                <div
-                  className="sticky-paper-box px-4 py-3.5 sm:px-5 sm:py-4 rounded-2xl border border-black/15 select-text shadow-[0_6px_18px_-4px_rgba(0,0,0,0.11),0_2px_4px_-1px_rgba(0,0,0,0.06)] flex flex-col justify-start items-start text-right w-full mx-auto"
-                  style={{
-                    backgroundColor: viewingItem.color || '#fef08a',
-                    color: '#0a0a0a',
-                  }}
-                  dir="rtl"
-                >
-                  {viewingItem.rawHtml ? (
+                      {((viewingItem.images && viewingItem.images.length > 0) || viewingItem.imageUrl) && (
+                        <div className="mt-5 pt-4 border-t border-black/10 w-full">
+                          <div className="text-xs font-bold mb-2.5 opacity-80 flex items-center gap-1.5">
+                            <ImageIcon className="w-3.5 h-3.5" />
+                            <span>تصاویر ضمیمه ({viewingItem.images?.length || 1})</span>
+                            <span className="text-[11px] font-normal opacity-70">
+                              · برای بزرگ‌نمایی کلیک کنید
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2.5 overflow-x-auto pb-1.5 custom-column-scroll">
+                            {(viewingItem.images && viewingItem.images.length > 0
+                              ? viewingItem.images
+                              : [viewingItem.imageUrl!]
+                            ).map((img, idx) => (
+                              <div
+                                key={idx}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const allImgs =
+                                    viewingItem.images && viewingItem.images.length > 0
+                                      ? viewingItem.images
+                                      : [viewingItem.imageUrl!];
+                                  setLightboxState({
+                                    images: allImgs,
+                                    index: idx,
+                                    title: viewingItem.title,
+                                  });
+                                }}
+                                className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-white/80 group shadow-xs shrink-0 cursor-pointer hover:ring-2 hover:ring-black/40 transition-all select-none"
+                                title="کلیک برای نمایش تمام‌صفحه و زوم"
+                              >
+                                <img
+                                  src={img}
+                                  alt={`تصویر ${idx + 1}`}
+                                  className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105 pointer-events-none"
+                                  loading="lazy"
+                                />
+                                <div className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/70 text-white text-[10px] font-mono font-bold backdrop-blur-xs">
+                                  {idx + 1}
+                                </div>
+                                <div className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
+                                  <ZoomIn className="w-4 h-4 drop-shadow-xs" />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ) : viewingItem.rawHtml && /<[a-z][\s\S]*>/i.test(viewingItem.rawHtml) ? (
                     <div
                       dangerouslySetInnerHTML={{
-                        __html: searchQuery.trim()
-                          ? highlightHtmlContent(viewingItem.rawHtml, searchQuery)
+                        __html: effectiveReaderQuery
+                          ? highlightHtmlContent(viewingItem.rawHtml, effectiveReaderQuery)
                           : viewingItem.rawHtml,
                       }}
-                      className={`study-rich-content font-sans text-right w-full break-words text-neutral-950 ${
-                        viewingItem.isBold ? 'font-extrabold' : 'font-normal'
-                      } ${
-                        readerFontSize === 'normal'
-                          ? 'text-[14px] sm:text-[15px] leading-[1.85]'
-                          : readerFontSize === 'large'
-                          ? 'text-[16px] sm:text-[17px] leading-[2.0]'
-                          : 'text-[18px] sm:text-[20px] leading-[2.2]'
-                      }`}
                       dir="rtl"
-                      style={{ color: '#0a0a0a' }}
+                      onClick={(e) => {
+                        const target = e.target as HTMLElement | null;
+                        if (target && target.tagName === 'IMG') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          const imgEl = target as HTMLImageElement;
+                          const imgs = Array.from(e.currentTarget.querySelectorAll('img'));
+                          const srcs = imgs.map((el) => (el as HTMLImageElement).src).filter(Boolean);
+                          const idx = Math.max(0, imgs.indexOf(imgEl));
+                          if (srcs.length > 0) {
+                            setLightboxState({
+                              images: srcs,
+                              index: idx,
+                              title: viewingItem.title,
+                            });
+                          }
+                        }
+                      }}
+                      className={`study-rich-content study-rich-content-light text-neutral-950 dark:text-neutral-100 font-sans select-text prose max-w-none text-right prose-p:my-3 prose-headings:my-4 prose-headings:text-right prose-ul:my-2.5 prose-li:my-1.5 prose-img:rounded-xl prose-img:shadow-sm prose-img:cursor-zoom-in prose-img:transition-transform hover:prose-img:scale-[1.01] ${bodyFontClass} ${bodyLeadingClass}`}
                     />
                   ) : (
                     <div
-                      className={`whitespace-pre-wrap font-sans text-right w-full break-words text-neutral-950 ${
-                        viewingItem.isBold ? 'font-extrabold' : 'font-normal'
-                      } ${
-                        readerFontSize === 'normal'
-                          ? 'text-[14px] sm:text-[15px] leading-[1.85]'
-                          : readerFontSize === 'large'
-                          ? 'text-[16px] sm:text-[17px] leading-[2.0]'
-                          : 'text-[18px] sm:text-[20px] leading-[2.2]'
-                      }`}
                       dir="rtl"
-                      style={{ color: '#0a0a0a' }}
+                      className={`text-neutral-950 dark:text-neutral-100 whitespace-pre-wrap font-sans select-text text-right w-full ${bodyFontClass} ${bodyLeadingClass}`}
                     >
                       {viewingItem.content ? (
-                        <HighlightedText text={viewingItem.content} query={searchQuery} />
+                        <HighlightedText text={viewingItem.content} query={effectiveReaderQuery} />
                       ) : (
-                        <span className="text-neutral-500 italic">بدون متن</span>
+                        <span className="text-neutral-400 dark:text-neutral-500 italic">بدون متن</span>
                       )}
                     </div>
                   )}
+                </div>
+              </div>
 
-                  {((viewingItem.images && viewingItem.images.length > 0) || viewingItem.imageUrl) && (
-                    <div className="mt-4 pt-3.5 border-t border-black/10 w-full">
-                      <div className="text-xs font-bold mb-2 opacity-80 flex items-center justify-between">
-                        <span className="flex items-center gap-1.5">
-                          <ImageIcon className="w-3.5 h-3.5" />
-                          <span>تصاویر ضمیمه ({viewingItem.images?.length || 1}):</span>
-                          <span className="text-[10px] font-normal opacity-70">
-                            (برای نمایش تمام‌صفحه با قابلیت زوم کلیک کنید)
-                          </span>
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2.5 overflow-x-auto pb-1.5 custom-column-scroll">
-                        {(viewingItem.images && viewingItem.images.length > 0
-                          ? viewingItem.images
-                          : [viewingItem.imageUrl!]
-                        ).map((img, idx) => (
-                          <div
-                            key={idx}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              const allImgs =
-                                viewingItem.images && viewingItem.images.length > 0
-                                  ? viewingItem.images
-                                  : [viewingItem.imageUrl!];
-                              setLightboxState({
-                                images: allImgs,
-                                index: idx,
-                                title: viewingItem.title,
-                              });
-                            }}
-                            className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden bg-white/80 group shadow-xs shrink-0 cursor-pointer hover:ring-2 hover:ring-black/40 transition-all select-none"
-                            title="کلیک برای نمایش تمام‌صفحه و زوم"
-                          >
-                            <img
-                              src={img}
-                              alt={`تصویر ${idx + 1}`}
-                              className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105 pointer-events-none"
-                              loading="lazy"
-                            />
-                            <div className="absolute top-1 right-1 px-1.5 py-0.2 rounded-md bg-black/70 text-white text-[9px] font-mono font-bold backdrop-blur-xs">
-                              {idx + 1}
-                            </div>
-                            <div className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
-                              <ZoomIn className="w-4 h-4 drop-shadow-xs" />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
+              {/* Pinned Reader Footer */}
+              <div className="px-4 sm:px-6 py-3 border-t border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between shrink-0 gap-2 flex-wrap">
+                <div className="flex items-center gap-2 min-w-0">
+                  {readerListNav.total > 1 && (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={!readerListNav.hasPrev}
+                        onClick={() => navigateReaderItem(-1)}
+                        className="h-8.5 px-2.5 rounded-xl bg-black/[0.04] hover:bg-black/[0.08] dark:bg-white/[0.06] dark:hover:bg-white/[0.12] disabled:opacity-35 disabled:cursor-default text-xs font-semibold text-neutral-700 dark:text-neutral-200 cursor-pointer flex items-center gap-1 transition-colors"
+                        title="مورد قبلی (کلید راست)"
+                        aria-label="مورد قبلی"
+                      >
+                        <ChevronRight className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">قبلی</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!readerListNav.hasNext}
+                        onClick={() => navigateReaderItem(1)}
+                        className="h-8.5 px-2.5 rounded-xl bg-black/[0.04] hover:bg-black/[0.08] dark:bg-white/[0.06] dark:hover:bg-white/[0.12] disabled:opacity-35 disabled:cursor-default text-xs font-semibold text-neutral-700 dark:text-neutral-200 cursor-pointer flex items-center gap-1 transition-colors"
+                        title="مورد بعدی (کلید چپ)"
+                        aria-label="مورد بعدی"
+                      >
+                        <span className="hidden sm:inline">بعدی</span>
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   )}
+                  <span className="text-[11px] text-neutral-400 dark:text-neutral-500 font-mono truncate hidden md:inline">
+                    {viewingItem.date ? formatDisplayDate(viewingItem.date) : ''}
+                  </span>
                 </div>
-              ) : (
-                /* Regular Note Clean Reader with rich formatting or preserved paragraphs */
-                viewingItem.rawHtml && /<[a-z][\s\S]*>/i.test(viewingItem.rawHtml) ? (
-                  <div
-                    dangerouslySetInnerHTML={{
-                      __html: searchQuery.trim()
-                        ? highlightHtmlContent(viewingItem.rawHtml, searchQuery)
-                        : viewingItem.rawHtml,
-                    }}
-                    dir="rtl"
-                    onClick={(e) => {
-                      const target = e.target as HTMLElement | null;
-                      if (target && target.tagName === 'IMG') {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        const imgEl = target as HTMLImageElement;
-                        const imgs = Array.from(e.currentTarget.querySelectorAll('img'));
-                        const srcs = imgs.map((el) => (el as HTMLImageElement).src).filter(Boolean);
-                        const idx = Math.max(0, imgs.indexOf(imgEl));
-                        if (srcs.length > 0) {
-                          setLightboxState({
-                            images: srcs,
-                            index: idx,
-                            title: viewingItem.title,
-                          });
-                        }
-                      }
-                    }}
-                    className={`study-rich-content study-rich-content-light text-neutral-950 dark:text-neutral-100 leading-relaxed font-sans select-text prose max-w-none text-right prose-p:my-2.5 prose-p:leading-[2.0] prose-headings:my-3 prose-headings:text-right prose-ul:my-2 prose-li:my-1 prose-img:rounded-xl prose-img:shadow-sm prose-img:cursor-zoom-in prose-img:transition-transform hover:prose-img:scale-[1.01] ${
-                      readerFontSize === 'normal'
-                        ? 'text-[14px] sm:text-[15px] prose-p:text-[14px] sm:prose-p:text-[15px]'
-                        : readerFontSize === 'large'
-                        ? 'text-[16px] sm:text-[17px] prose-p:text-[16px] sm:prose-p:text-[17px]'
-                        : 'text-[18px] sm:text-[20px] prose-p:text-[18px] sm:prose-p:text-[20px]'
-                    }`}
-                  />
-                ) : (
-                  <div
-                    dir="rtl"
-                    className={`text-neutral-950 dark:text-neutral-100 leading-relaxed whitespace-pre-wrap font-sans select-text text-right w-full ${
-                      readerFontSize === 'normal'
-                        ? 'text-[14px] sm:text-[15px] leading-[2.0]'
-                        : readerFontSize === 'large'
-                        ? 'text-[16px] sm:text-[17px] leading-[2.2]'
-                        : 'text-[18px] sm:text-[20px] leading-[2.4]'
-                    }`}
-                  >
-                    {viewingItem.content ? (
-                      <HighlightedText text={viewingItem.content} query={searchQuery} />
-                    ) : (
-                      <span className="text-neutral-400 dark:text-neutral-500 italic">بدون متن</span>
-                    )}
-                  </div>
-                )
-              )}
-            </div>
 
-            {/* Modal Footer Actions - Always Pinned & Perfectly Visible */}
-            <div className="pt-3 flex items-center justify-between shrink-0 gap-2 mt-3">
-              <span className="text-[11px] text-neutral-400 dark:text-neutral-500 font-mono">
-                {viewingItem.date ? formatDisplayDate(viewingItem.date) : ''}
-              </span>
+                <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                  {viewingItem.type === 'sticky' && viewingItem.originalEntry && onOpenFileAtPage && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const entry = viewingItem.originalEntry!;
+                        setViewingItem(null);
+                        onOpenFileAtPage(entry.file, entry.note.pageNumber);
+                      }}
+                      className="h-8.5 px-3 text-xs font-bold text-neutral-800 dark:text-neutral-200 bg-black/[0.045] dark:bg-white/[0.07] hover:bg-black/[0.09] dark:hover:bg-white/[0.12] rounded-xl cursor-pointer flex items-center gap-1.5 transition-colors"
+                      title="رفتن به این صفحه در کتاب"
+                    >
+                      <BookOpen className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">مشاهده در کتاب</span>
+                    </button>
+                  )}
 
-              <div className="flex items-center gap-2 flex-wrap justify-end">
-                {/* Direct Jump to PDF page button if reading a sticky note */}
-                {viewingItem.type === 'sticky' && viewingItem.originalEntry && onOpenFileAtPage && (
                   <button
                     type="button"
-                    onClick={() => {
-                      const entry = viewingItem.originalEntry!;
-                      setViewingItem(null);
-                      onOpenFileAtPage(entry.file, entry.note.pageNumber);
-                    }}
-                    className="px-3 py-1.5 text-xs font-bold text-neutral-800 dark:text-neutral-200 bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 rounded-xl cursor-pointer flex items-center gap-1.5 ios-spring-btn"
-                    title="رفتن به این صفحه در کتاب"
+                    onClick={() => handleCopyText(htmlToPreviewText(viewingItem.rawHtml || viewingItem.content), 'متن')}
+                    className="h-8.5 px-3 text-xs font-semibold text-neutral-700 dark:text-neutral-200 bg-black/[0.045] dark:bg-white/[0.07] hover:bg-black/[0.09] dark:hover:bg-white/[0.12] rounded-xl cursor-pointer flex items-center gap-1.5 transition-colors"
                   >
-                    <BookOpen className="w-3.5 h-3.5 text-neutral-600 dark:text-neutral-400" />
-                    <span>مشاهده در کتاب</span>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>کپی</span>
                   </button>
-                )}
 
-                <button
-                  type="button"
-                  onClick={() => handleCopyText(htmlToPreviewText(viewingItem.rawHtml || viewingItem.content), 'متن')}
-                  className="px-3 py-1.5 text-xs font-semibold text-neutral-700 dark:text-neutral-200 bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 rounded-xl cursor-pointer flex items-center gap-1.5 ios-spring-btn"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>کپی</span>
-                </button>
+                  {viewingItem.type === 'sticky' && viewingItem.originalEntry && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const entry = viewingItem.originalEntry!;
+                        setViewingItem(null);
+                        setEditingStickyNote(entry);
+                      }}
+                      className="h-8.5 px-3 text-xs font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/70 rounded-xl cursor-pointer flex items-center gap-1.5 transition-colors"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                      <span>ویرایش</span>
+                    </button>
+                  )}
 
-                {viewingItem.type === 'sticky' && viewingItem.originalEntry && (
+                  {viewingItem.type === 'note' && viewingItem.originalNote && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const noteId = viewingItem.originalNote!.id;
+                        setViewingItem(null);
+                        onSelectNoteToEdit(noteId);
+                      }}
+                      className="h-8.5 px-3 text-xs font-semibold text-neutral-900 dark:text-neutral-200 bg-black/[0.045] dark:bg-white/[0.07] hover:bg-black/[0.09] dark:hover:bg-white/[0.12] rounded-xl cursor-pointer flex items-center gap-1.5 transition-colors"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                      <span>ویرایش</span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
-                    onClick={() => {
-                      const entry = viewingItem.originalEntry!;
-                      setViewingItem(null);
-                      setEditingStickyNote(entry);
-                    }}
-                    className="px-3 py-1.5 text-xs font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/70 rounded-xl cursor-pointer flex items-center gap-1.5 ios-spring-btn"
+                    onClick={() => setViewingItem(null)}
+                    className="h-8.5 px-3.5 text-xs font-bold text-white dark:text-neutral-950 bg-neutral-900 dark:bg-white hover:bg-neutral-800 dark:hover:bg-neutral-200 rounded-xl cursor-pointer ios-spring-btn"
                   >
-                    <Edit2 className="w-3.5 h-3.5" />
-                    <span>ویرایش</span>
+                    بستن
                   </button>
-                )}
-
-                {viewingItem.type === 'note' && viewingItem.originalNote && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const noteId = viewingItem.originalNote!.id;
-                      setViewingItem(null);
-                      onSelectNoteToEdit(noteId);
-                    }}
-                    className="px-3 py-1.5 text-xs font-semibold text-neutral-900 dark:text-neutral-200 bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 rounded-xl cursor-pointer flex items-center gap-1.5 ios-spring-btn"
-                  >
-                    <Edit2 className="w-3.5 h-3.5" />
-                    <span>ویرایش</span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => setViewingItem(null)}
-                  className="px-3.5 py-1.5 text-xs font-bold text-white dark:text-neutral-950 bg-neutral-900 dark:bg-white hover:bg-neutral-800 dark:hover:bg-neutral-200 rounded-xl cursor-pointer shadow-xs ios-spring-btn"
-                >
-                  بستن
-                </button>
+                </div>
               </div>
             </div>
-          </div>
-        </div>,
-        document.body
-      )}
+          </div>,
+          document.body
+        );
+      })()}
 
       {/* Folder Creation / Edit Modal (هماهنگ با سبک دیزاین سراسری) */}
       {isFolderModalOpen && typeof document !== 'undefined' && createPortal(
@@ -4630,34 +5540,61 @@ const NotesOverviewComponent: React.FC<NotesOverviewProps> = ({
         document.body
       )}
 
-      {/* 3b. Floating Sticky Note Voice Player (visible when playing from grid) */}
-      {stickySpeech.activeNoteId &&
-        stickySpeech.status !== 'idle' &&
-        !viewingItem &&
-        !editingStickyNote && (() => {
+      {/* 3b. Floating Voice Player (supports both sticky notes & standalone notes when modal is closed) */}
+      {isFloatingPlayerVisible && (() => {
           const activeEntry = rawStickyEntries.find(
             (item) => item.entry.note.id === stickySpeech.activeNoteId
           );
-          if (!activeEntry) return null;
-          const { rawContent, displayTitle } = getStickyDisplayData(activeEntry.entry.note);
-          const activeSpeechText = buildStickySpeechText(
-            displayTitle,
-            activeEntry.entry.note.content || rawContent
-          );
+          const activeNote = !activeEntry
+            ? notes.find((n) => n.id === stickySpeech.activeNoteId)
+            : undefined;
+          if (!activeEntry && !activeNote) return null;
+
+          const activeId = activeEntry ? activeEntry.entry.note.id : activeNote!.id;
+          const displayTitle = activeEntry
+            ? getStickyDisplayData(activeEntry.entry.note).displayTitle
+            : activeNote!.title || 'بدون عنوان';
+          const activeSpeechText = activeEntry
+            ? buildStickySpeechText(
+                displayTitle,
+                activeEntry.entry.note.content || getStickyDisplayData(activeEntry.entry.note).rawContent
+              )
+            : buildStickySpeechText(displayTitle, activeNote!.content || '');
+          const noteColor = activeEntry ? activeEntry.entry.note.color || '#fef08a' : undefined;
+          const tintBg =
+            noteColor && noteColor.startsWith('#')
+              ? `linear-gradient(180deg, ${noteColor}24 0%, transparent 46%)`
+              : undefined;
           return (
-            <div className="fixed bottom-5 inset-x-0 mx-auto w-[min(92vw,460px)] z-40 shadow-[0_14px_40px_-8px_rgba(0,0,0,0.28)] dark:shadow-[0_14px_40px_-8px_rgba(0,0,0,0.72)] rounded-2xl overflow-hidden bg-white dark:bg-neutral-900 border border-neutral-200/90 dark:border-neutral-800">
-              <div className="px-3.5 pt-2 flex items-center gap-2 text-[11px] font-bold text-neutral-600 dark:text-neutral-300 truncate" dir="rtl">
-                <span
-                  className="w-2.5 h-2.5 rounded-full shrink-0"
-                  style={{ backgroundColor: activeEntry.entry.note.color || '#fef08a' }}
-                />
-                <span className="truncate">{displayTitle}</span>
+            <div
+              className="fixed bottom-6 inset-x-0 mx-auto w-[min(94vw,640px)] z-40 rounded-3xl overflow-hidden bg-white/92 dark:bg-neutral-900/92 backdrop-blur-xl border border-neutral-200/80 dark:border-white/10 shadow-[0_24px_60px_-14px_rgba(0,0,0,0.28),0_4px_14px_-4px_rgba(0,0,0,0.08)] dark:shadow-[0_26px_64px_-12px_rgba(0,0,0,0.78),inset_0_1px_0_rgba(255,255,255,0.08)] animate-ios-capsule"
+              style={tintBg ? { backgroundImage: tintBg } : undefined}
+            >
+              <div className="px-5 sm:px-6 pt-4 pb-1 flex items-center justify-between gap-3" dir="rtl">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className="w-3 h-3 rounded-full shrink-0 shadow-[0_0_0_2px_rgba(255,255,255,0.65)] dark:shadow-[0_0_0_2px_rgba(0,0,0,0.35)]"
+                    style={{ backgroundColor: noteColor || 'var(--accent)' }}
+                  />
+                  <span className="text-[13.5px] sm:text-sm font-bold text-neutral-900 dark:text-neutral-100 truncate">
+                    {displayTitle}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => stopStickySpeech()}
+                  className="w-8 h-8 rounded-xl text-neutral-500 hover:text-neutral-950 hover:bg-neutral-200/65 dark:text-neutral-400 dark:hover:text-white dark:hover:bg-white/10 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  title="توقف و بستن پخش‌کننده"
+                  aria-label="توقف و بستن پخش‌کننده"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
               <StickySpeechBar
-                noteId={activeEntry.entry.note.id}
+                noteId={activeId}
                 speechText={activeSpeechText}
                 speech={stickySpeech}
-                compact
+                embedded
               />
             </div>
           );
@@ -4665,7 +5602,11 @@ const NotesOverviewComponent: React.FC<NotesOverviewProps> = ({
 
       {/* 4. Copied Toast Notification with Jelly Physics */}
       {copiedToast && (
-        <div className="fixed bottom-6 inset-x-0 mx-auto w-fit z-50 bg-neutral-900 dark:bg-neutral-800 dark:border dark:border-neutral-700 text-white px-4 py-2.5 rounded-2xl shadow-2xl flex items-center gap-2 text-xs font-bold animate-ios-jelly">
+        <div
+          className={`fixed ${
+            isFloatingPlayerVisible ? 'top-6' : 'bottom-6'
+          } inset-x-0 mx-auto w-fit z-50 bg-neutral-900 dark:bg-neutral-800 dark:border dark:border-neutral-700 text-white px-4 py-2.5 rounded-2xl shadow-2xl flex items-center gap-2 text-xs font-bold animate-ios-jelly`}
+        >
           <Check className="w-4 h-4 text-emerald-400" />
           <span>{copiedToast}</span>
         </div>

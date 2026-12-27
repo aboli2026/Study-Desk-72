@@ -1,17 +1,25 @@
 import { useSyncExternalStore } from 'react';
 
-export const STICKY_TTS_RATES = [0.85, 1, 1.25, 1.5] as const;
+export const STICKY_TTS_RATES = [0.75, 0.9, 1, 1.15, 1.25, 1.5, 1.75] as const;
 
 const VOICE_STORAGE_KEY = 'study_sticky_tts_voice';
 const RATE_STORAGE_KEY = 'study_sticky_tts_rate';
 const AUTO_ADVANCE_STORAGE_KEY = 'study_sticky_tts_auto_next';
+const LOOP_STORAGE_KEY = 'study_sticky_tts_loop';
+const CAPTIONS_STORAGE_KEY = 'study_sticky_tts_captions';
 const AUTO_ADVANCE_PAUSE_MS = 450;
-const MAX_CHUNK_CHARS = 1000;
+const MAX_CHUNK_CHARS = 560;
 const MAX_MEM_CACHE_ITEMS = 60;
-const IDB_NAME = 'studyspace_tts_cache_v6';
+const IDB_NAME = 'studyspace_tts_cache_v9';
 const IDB_STORE = 'audio_chunks';
 
 export type SpeechStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
+
+export interface SentenceBoundary {
+  start: number;
+  duration: number;
+  text: string;
+}
 
 export interface StickySpeechQueueItem {
   id: string;
@@ -22,29 +30,46 @@ export interface StickySpeechQueueItem {
 export interface SpeechVoiceOption {
   id: string;
   name: string;
+  shortName: string;
 }
 
 export const PERSIAN_NEURAL_VOICES: readonly SpeechVoiceOption[] = [
-  { id: 'fa-IR-DilaraNeural', name: 'دلارا (فارسی · زن)' },
-  { id: 'fa-IR-FaridNeural', name: 'فرید (فارسی · مرد)' },
+  { id: 'fa-IR-DilaraNeural', name: 'دلارا (فارسی · زن)', shortName: 'دلارا' },
+  { id: 'fa-IR-FaridNeural', name: 'فرید (فارسی · مرد)', shortName: 'فرید' },
+  { id: 'en-US-AvaMultilingualNeural', name: 'آوا (دوزبانه · فارسی و انگلیسی)', shortName: 'آوا' },
 ] as const;
 
 const DEFAULT_VOICE_ID = PERSIAN_NEURAL_VOICES[0].id;
 
+interface CachedSpeechEntry {
+  blob: Blob;
+  boundaries: SentenceBoundary[];
+}
+
 export interface StickySpeechState {
   activeNoteId: string | null;
+  activeNoteTitle: string;
   status: SpeechStatus;
   currentTime: number;
   duration: number;
   currentChunkIndex: number;
   totalChunks: number;
+  currentSentenceText: string;
+  currentSentenceIndex: number;
+  totalSentences: number;
   loadingMessage: string | null;
   errorMessage: string | null;
   selectedVoiceUri: string;
   availableVoices: readonly SpeechVoiceOption[];
   rate: number;
   autoAdvance: boolean;
+  loopCurrent: boolean;
+  showCaptions: boolean;
+  isDownloading: boolean;
+  hasPrevInQueue: boolean;
   hasNextInQueue: boolean;
+  queuePosition: number;
+  queueTotal: number;
 }
 
 function loadSavedVoiceId(): string {
@@ -67,11 +92,13 @@ function loadSavedRate(): number {
   return 1;
 }
 
-function loadSavedAutoAdvance(): boolean {
+function loadSavedBool(key: string, fallback: boolean): boolean {
   try {
-    return localStorage.getItem(AUTO_ADVANCE_STORAGE_KEY) === 'true';
+    const raw = localStorage.getItem(key);
+    if (raw === null) return fallback;
+    return raw === 'true';
   } catch {}
-  return false;
+  return fallback;
 }
 
 const COMMON_ZWNJ_VERBS =
@@ -87,10 +114,15 @@ const COMMON_ZWNJ_VERBS =
   'داند|دانند|دانیم|دانم|دانی|دانید|دانست|دانستند|' +
   'خواهد|خواهند|خواهیم|خواهم|خواهی|خواهید|خواست|خواستند|' +
   'دارد|دارند|داریم|دارم|داری|دارید|داشت|داشتند|' +
-  'بیند|بینند|بینیم|بینم|بینی|بینید|' +
-  'خواند|خوانند|خوانیم|خوانم|خوانی|خوانید|' +
-  'نویسد|نویسند|نویسیم|نویسم|نویسی|نویسید|' +
-  'سازد|سازند|سازیم|سازم|سازی|سازید';
+  'بیند|بینند|بینیم|بینم|بینی|بینید|دید|دیدند|' +
+  'خواند|خوانند|خوانیم|خوانم|خوانی|خوانید|خواندند|' +
+  'نویسد|نویسند|نویسیم|نویسم|نویسی|نویسید|نوشت|نوشتند|' +
+  'سازد|سازند|سازیم|سازم|سازی|سازید|ساخت|ساختند|' +
+  'رسد|رسند|رسیم|رسم|رسی|رسید|رسیدند|' +
+  'یافت|یابد|یابند|یابیم|یابم|یابی|یابید|' +
+  'ماند|مانند|مانیم|مانم|مانی|مانید|' +
+  'گذارد|گذارند|گذاریم|گذارم|گذاری|گذارید|' +
+  'پردازد|پردازند|پردازیم|پردازم|پردازی|پردازید';
 
 const ZWNJ_VERB_REGEX = new RegExp(
   `(^|[\\s،.؛:!؟\\(\\[«])((?:ن)?می)\\s+(${COMMON_ZWNJ_VERBS})(?=$|[\\s،.؛:!؟\\)\\]»])`,
@@ -104,8 +136,7 @@ function normalizeTextForSpeech(text: string): string {
     .replace(/\u0643/g, '\u06a9')
     .replace(/\u0629/g, '\u0647')
     .replace(/\u0640/g, '')
-    .replace(/\u200f|\u200e/g, '')
-    // Use Persian punctuation inside Persian text for accurate question/clause intonation
+    .replace(/\u200f|\u200e|\u200b/g, '')
     .replace(/([\u0600-\u06FF])\s*\?(?=\s|$|[\u0600-\u06FF])/g, '$1؟')
     .replace(/([\u0600-\u06FF])\s*;\s*/g, '$1؛ ')
     .replace(/([\u0600-\u06FF]),\s*(?=[\u0600-\u06FF0-9۰-۹])/g, '$1، ')
@@ -119,7 +150,7 @@ function normalizeTextForSpeech(text: string): string {
 
 function estimateChunkDurationSec(text: string): number {
   const words = text.trim().split(/\s+/).filter(Boolean).length;
-  return Math.max(1.2, words / 2.35);
+  return Math.max(1.2, words / 2.3);
 }
 
 function splitTextIntoChunks(text: string): string[] {
@@ -178,7 +209,7 @@ function splitTextIntoChunks(text: string): string[] {
   return chunks;
 }
 
-// Persistent IndexedDB cache so previously played sticky notes replay instantly and offline
+// Persistent IndexedDB cache storing MP3 audio + exact sentence boundaries for offline replay
 let idbPromise: Promise<IDBDatabase | null> | null = null;
 
 function openAudioCacheDb(): Promise<IDBDatabase | null> {
@@ -203,7 +234,7 @@ function openAudioCacheDb(): Promise<IDBDatabase | null> {
   return idbPromise;
 }
 
-async function readFromIdbCache(key: string): Promise<Blob | null> {
+async function readFromIdbCache(key: string): Promise<CachedSpeechEntry | null> {
   const db = await openAudioCacheDb();
   if (!db) return null;
   return new Promise((resolve) => {
@@ -211,7 +242,17 @@ async function readFromIdbCache(key: string): Promise<Blob | null> {
       const tx = db.transaction(IDB_STORE, 'readonly');
       const req = tx.objectStore(IDB_STORE).get(key);
       req.onsuccess = () => {
-        resolve(req.result instanceof Blob ? req.result : null);
+        const val = req.result;
+        if (val && val.blob instanceof Blob) {
+          resolve({
+            blob: val.blob,
+            boundaries: Array.isArray(val.boundaries) ? val.boundaries : [],
+          });
+        } else if (val instanceof Blob) {
+          resolve({ blob: val, boundaries: [] });
+        } else {
+          resolve(null);
+        }
       };
       req.onerror = () => resolve(null);
     } catch {
@@ -220,35 +261,55 @@ async function readFromIdbCache(key: string): Promise<Blob | null> {
   });
 }
 
-async function writeToIdbCache(key: string, blob: Blob): Promise<void> {
+async function writeToIdbCache(key: string, entry: CachedSpeechEntry): Promise<void> {
   const db = await openAudioCacheDb();
   if (!db) return;
   try {
     const tx = db.transaction(IDB_STORE, 'readwrite');
-    tx.objectStore(IDB_STORE).put(blob, key);
+    tx.objectStore(IDB_STORE).put(entry, key);
   } catch {
     // Non-fatal
   }
 }
 
+function base64ToBlob(base64: string, mimeType: string): Blob {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mimeType });
+}
+
 let state: StickySpeechState = {
   activeNoteId: null,
+  activeNoteTitle: '',
   status: 'idle',
   currentTime: 0,
   duration: 0,
   currentChunkIndex: 0,
   totalChunks: 0,
+  currentSentenceText: '',
+  currentSentenceIndex: 0,
+  totalSentences: 0,
   loadingMessage: null,
   errorMessage: null,
   selectedVoiceUri: typeof window !== 'undefined' ? loadSavedVoiceId() : DEFAULT_VOICE_ID,
   availableVoices: PERSIAN_NEURAL_VOICES,
   rate: typeof window !== 'undefined' ? loadSavedRate() : 1,
-  autoAdvance: typeof window !== 'undefined' ? loadSavedAutoAdvance() : false,
+  autoAdvance: typeof window !== 'undefined' ? loadSavedBool(AUTO_ADVANCE_STORAGE_KEY, true) : true,
+  loopCurrent: typeof window !== 'undefined' ? loadSavedBool(LOOP_STORAGE_KEY, false) : false,
+  showCaptions: typeof window !== 'undefined' ? loadSavedBool(CAPTIONS_STORAGE_KEY, true) : true,
+  isDownloading: false,
+  hasPrevInQueue: false,
   hasNextInQueue: false,
+  queuePosition: 0,
+  queueTotal: 0,
 };
 
 let currentChunks: string[] = [];
 let chunkDurationsSec: number[] = [];
+let chunkBoundaries: SentenceBoundary[][] = [];
 let currentChunkIdx = 0;
 let currentRunToken = 0;
 let lastPlayedText = '';
@@ -261,13 +322,14 @@ let activeAbortController: AbortController | null = null;
 let speechQueue: StickySpeechQueueItem[] = [];
 let onQueueAdvanceListener: ((noteId: string) => void) | null = null;
 
-// Clean, gentle Web Audio loudness boost (avoids harsh clipping/distortion)
-const SPEECH_LOUDNESS_GAIN = 1.2;
-let boostAudioCtx: AudioContext | null = null;
-let boostGainNode: GainNode | null = null;
-let boostCompressorNode: DynamicsCompressorNode | null = null;
+// Warm, fatigue-free audiobook mastering chain:
+// high-pass (75Hz) -> low-shelf warmth (165Hz +0.9dB) -> soft clarity (2.95kHz +1.1dB)
+// -> de-esser (6.2kHz -2.0dB) -> gentle air rolloff (10.8kHz) -> soft compressor (-14dB, 2.2:1) -> gain (1.08)
+const SPEECH_MASTER_GAIN = 1.08;
+let masterAudioCtx: AudioContext | null = null;
+let masterInputNode: AudioNode | null = null;
 
-function ensureBoostChain(): AudioContext | null {
+function ensureMasteringChain(): AudioContext | null {
   if (typeof window === 'undefined') return null;
   const AudioCtx =
     window.AudioContext ||
@@ -275,45 +337,80 @@ function ensureBoostChain(): AudioContext | null {
   if (!AudioCtx) return null;
 
   try {
-    if (!boostAudioCtx || boostAudioCtx.state === 'closed') {
-      boostAudioCtx = new AudioCtx();
-      boostGainNode = boostAudioCtx.createGain();
-      boostGainNode.gain.value = SPEECH_LOUDNESS_GAIN;
+    if (!masterAudioCtx || masterAudioCtx.state === 'closed') {
+      masterAudioCtx = new AudioCtx();
 
-      boostCompressorNode = boostAudioCtx.createDynamicsCompressor();
-      boostCompressorNode.threshold.value = -4;
-      boostCompressorNode.knee.value = 8;
-      boostCompressorNode.ratio.value = 4;
-      boostCompressorNode.attack.value = 0.005;
-      boostCompressorNode.release.value = 0.16;
+      const highPass = masterAudioCtx.createBiquadFilter();
+      highPass.type = 'highpass';
+      highPass.frequency.value = 75;
+      highPass.Q.value = 0.7;
 
-      boostGainNode.connect(boostCompressorNode);
-      boostCompressorNode.connect(boostAudioCtx.destination);
+      const warmth = masterAudioCtx.createBiquadFilter();
+      warmth.type = 'lowshelf';
+      warmth.frequency.value = 165;
+      warmth.gain.value = 0.9;
+
+      const presence = masterAudioCtx.createBiquadFilter();
+      presence.type = 'peaking';
+      presence.frequency.value = 2950;
+      presence.Q.value = 0.9;
+      presence.gain.value = 1.1;
+
+      const deEsser = masterAudioCtx.createBiquadFilter();
+      deEsser.type = 'peaking';
+      deEsser.frequency.value = 6200;
+      deEsser.Q.value = 2.2;
+      deEsser.gain.value = -2.0;
+
+      const airRolloff = masterAudioCtx.createBiquadFilter();
+      airRolloff.type = 'lowpass';
+      airRolloff.frequency.value = 10800;
+      airRolloff.Q.value = 0.7;
+
+      const compressor = masterAudioCtx.createDynamicsCompressor();
+      compressor.threshold.value = -14;
+      compressor.knee.value = 18;
+      compressor.ratio.value = 2.2;
+      compressor.attack.value = 0.015;
+      compressor.release.value = 0.22;
+
+      const gain = masterAudioCtx.createGain();
+      gain.gain.value = SPEECH_MASTER_GAIN;
+
+      highPass.connect(warmth);
+      warmth.connect(presence);
+      presence.connect(deEsser);
+      deEsser.connect(airRolloff);
+      airRolloff.connect(compressor);
+      compressor.connect(gain);
+      gain.connect(masterAudioCtx.destination);
+
+      masterInputNode = highPass;
     }
-    if (boostAudioCtx.state === 'suspended') {
-      void boostAudioCtx.resume().catch(() => {});
+    if (masterAudioCtx.state === 'suspended') {
+      void masterAudioCtx.resume().catch(() => {});
     }
-    return boostAudioCtx;
+    return masterAudioCtx;
   } catch {
     return null;
   }
 }
 
-function attachLoudnessBoost(audio: HTMLAudioElement) {
+function attachMasteringChain(audio: HTMLAudioElement) {
   audio.volume = 1;
-  const ctx = ensureBoostChain();
-  if (!ctx || !boostGainNode) return;
+  const ctx = ensureMasteringChain();
+  if (!ctx || !masterInputNode) return;
   try {
     const source = ctx.createMediaElementSource(audio);
-    source.connect(boostGainNode);
+    source.connect(masterInputNode);
     activeMediaSource = source;
   } catch {
     // Graceful fallback: plain audio playback at volume = 1
   }
 }
 
-const memCache = new Map<string, Blob>();
-const inflightFetches = new Map<string, Promise<Blob>>();
+const memCache = new Map<string, CachedSpeechEntry>();
+const inflightFetches = new Map<string, Promise<CachedSpeechEntry>>();
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -322,23 +419,58 @@ function emit() {
   }
 }
 
-function findNextQueueItem(noteId: string | null): StickySpeechQueueItem | null {
-  if (!noteId || speechQueue.length <= 1) return null;
-  const idx = speechQueue.findIndex((item) => item.id === noteId);
-  if (idx === -1) return null;
-  for (let i = idx + 1; i < speechQueue.length; i += 1) {
-    if (speechQueue[i].text.trim()) {
-      return speechQueue[i];
-    }
+function findQueueIndex(noteId: string | null): number {
+  if (!noteId || speechQueue.length === 0) return -1;
+  return speechQueue.findIndex((item) => item.id === noteId);
+}
+
+function findPrevQueueItem(noteId: string | null): StickySpeechQueueItem | null {
+  const idx = findQueueIndex(noteId);
+  if (idx <= 0) return null;
+  for (let i = idx - 1; i >= 0; i -= 1) {
+    if (speechQueue[i].text.trim()) return speechQueue[i];
   }
   return null;
+}
+
+function findNextQueueItem(noteId: string | null): StickySpeechQueueItem | null {
+  const idx = findQueueIndex(noteId);
+  if (idx === -1 || speechQueue.length <= 1) return null;
+  for (let i = idx + 1; i < speechQueue.length; i += 1) {
+    if (speechQueue[i].text.trim()) return speechQueue[i];
+  }
+  return null;
+}
+
+function findNoteTitle(noteId: string | null): string {
+  if (!noteId) return '';
+  const item = speechQueue.find((q) => q.id === noteId);
+  return item?.title || '';
 }
 
 function updateState(patch: Partial<StickySpeechState>) {
   const nextActiveId =
     patch.activeNoteId !== undefined ? patch.activeNoteId : state.activeNoteId;
+  const qIdx = findQueueIndex(nextActiveId);
+  const queueTotal = qIdx !== -1 ? speechQueue.length : 0;
+  const queuePosition = qIdx !== -1 ? qIdx + 1 : 0;
+  const hasPrevInQueue = Boolean(findPrevQueueItem(nextActiveId));
   const hasNextInQueue = Boolean(findNextQueueItem(nextActiveId));
-  state = { ...state, ...patch, hasNextInQueue };
+  const activeNoteTitle =
+    patch.activeNoteTitle !== undefined
+      ? patch.activeNoteTitle
+      : findNoteTitle(nextActiveId) || state.activeNoteTitle;
+
+  state = {
+    ...state,
+    ...patch,
+    activeNoteTitle,
+    hasPrevInQueue,
+    hasNextInQueue,
+    queuePosition,
+    queueTotal,
+  };
+  syncMediaSessionState();
   emit();
 }
 
@@ -353,6 +485,29 @@ function computeElapsedBeforeChunk(index: number): number {
     sum += chunkDurationsSec[i];
   }
   return sum;
+}
+
+function resolveSentenceAtChunkTime(
+  chunkIdx: number,
+  localTimeSec: number
+): { text: string; index: number; total: number } {
+  const bounds = chunkBoundaries[chunkIdx] || [];
+  if (bounds.length === 0) {
+    return { text: '', index: 0, total: 0 };
+  }
+  let chosen = 0;
+  for (let i = 0; i < bounds.length; i += 1) {
+    if (localTimeSec >= bounds[i].start - 0.08) {
+      chosen = i;
+    } else {
+      break;
+    }
+  }
+  return {
+    text: bounds[chosen]?.text || '',
+    index: chosen + 1,
+    total: bounds.length,
+  };
 }
 
 function clearTimers() {
@@ -410,19 +565,24 @@ function applyAudioPlaybackRate(audio: HTMLAudioElement, rate: number) {
 }
 
 function getCacheKey(voiceId: string, text: string): string {
-  return `v6::${voiceId}::${text}`;
+  return `v9::${voiceId}::${text}`;
 }
 
-function saveToMemCache(key: string, blob: Blob) {
+function saveToMemCache(key: string, entry: CachedSpeechEntry) {
   if (memCache.size >= MAX_MEM_CACHE_ITEMS) {
     const oldest = memCache.keys().next().value;
     if (oldest) memCache.delete(oldest);
   }
-  memCache.set(key, blob);
+  memCache.set(key, entry);
 }
 
 type ElectronTTSResult =
-  | { ok: true; audio: Uint8Array | ArrayBuffer; mimeType?: string }
+  | {
+      ok: true;
+      audio: Uint8Array | ArrayBuffer;
+      mimeType?: string;
+      boundaries?: SentenceBoundary[];
+    }
   | { ok: false; error?: string };
 
 interface ElectronTTSBridge {
@@ -435,17 +595,17 @@ function getElectronTTSBridge(): ElectronTTSBridge | null {
   return candidate && typeof candidate.synthesize === 'function' ? candidate : null;
 }
 
-async function fetchSpeechBlob(
+async function fetchSpeechEntry(
   voiceId: string,
   text: string,
   signal?: AbortSignal
-): Promise<Blob> {
+): Promise<CachedSpeechEntry> {
   const key = getCacheKey(voiceId, text);
   const inMem = memCache.get(key);
   if (inMem) return inMem;
 
   const inIdb = await readFromIdbCache(key);
-  if (inIdb && inIdb.size > 0) {
+  if (inIdb && inIdb.blob.size > 0) {
     saveToMemCache(key, inIdb);
     return inIdb;
   }
@@ -453,7 +613,7 @@ async function fetchSpeechBlob(
   const existing = inflightFetches.get(key);
   if (existing && !signal) return existing;
 
-  const requestPromise = (async () => {
+  const requestPromise = (async (): Promise<CachedSpeechEntry> => {
     const electronTTS = getElectronTTSBridge();
     if (electronTTS) {
       if (signal?.aborted) {
@@ -473,10 +633,13 @@ async function fetchSpeechBlob(
       if (bytes.byteLength === 0) {
         throw new Error('فایل صوتی دریافتی خالی بود.');
       }
-      const blob = new Blob([bytes], { type: result.mimeType || 'audio/mpeg' });
-      saveToMemCache(key, blob);
-      void writeToIdbCache(key, blob);
-      return blob;
+      const entry: CachedSpeechEntry = {
+        blob: new Blob([bytes], { type: result.mimeType || 'audio/mpeg' }),
+        boundaries: Array.isArray(result.boundaries) ? result.boundaries : [],
+      };
+      saveToMemCache(key, entry);
+      void writeToIdbCache(key, entry);
+      return entry;
     }
 
     let resp: Response;
@@ -484,7 +647,7 @@ async function fetchSpeechBlob(
       resp = await fetch('/api/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ voice: voiceId, text }),
+        body: JSON.stringify({ voice: voiceId, text, includeBoundaries: true }),
         signal,
       });
     } catch (err) {
@@ -510,18 +673,37 @@ async function fetchSpeechBlob(
       throw new Error(msg);
     }
 
-    const rawBlob = await resp.blob();
-    if (rawBlob.size === 0) {
-      throw new Error('فایل صوتی دریافتی خالی بود.');
+    const contentType = (resp.headers.get('Content-Type') || '').toLowerCase();
+    let entry: CachedSpeechEntry;
+
+    if (contentType.includes('application/json')) {
+      const payload = (await resp.json()) as {
+        audioBase64?: string;
+        mimeType?: string;
+        boundaries?: SentenceBoundary[];
+      };
+      if (!payload?.audioBase64) {
+        throw new Error('فایل صوتی دریافتی خالی بود.');
+      }
+      entry = {
+        blob: base64ToBlob(payload.audioBase64, payload.mimeType || 'audio/mpeg'),
+        boundaries: Array.isArray(payload.boundaries) ? payload.boundaries : [],
+      };
+    } else {
+      const rawBlob = await resp.blob();
+      if (rawBlob.size === 0) {
+        throw new Error('فایل صوتی دریافتی خالی بود.');
+      }
+      const mime = contentType || rawBlob.type || 'audio/mpeg';
+      entry = {
+        blob: rawBlob.type === mime ? rawBlob : new Blob([rawBlob], { type: mime }),
+        boundaries: [],
+      };
     }
 
-    const contentType = resp.headers.get('Content-Type') || rawBlob.type || 'audio/mpeg';
-    const blob =
-      rawBlob.type === contentType ? rawBlob : new Blob([rawBlob], { type: contentType });
-
-    saveToMemCache(key, blob);
-    void writeToIdbCache(key, blob);
-    return blob;
+    saveToMemCache(key, entry);
+    void writeToIdbCache(key, entry);
+    return entry;
   })();
 
   if (!signal) {
@@ -532,10 +714,77 @@ async function fetchSpeechBlob(
   return requestPromise;
 }
 
+let mediaSessionBound = false;
+
+function ensureMediaSessionHandlers() {
+  if (mediaSessionBound || typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
+    return;
+  }
+  mediaSessionBound = true;
+  const ms = navigator.mediaSession;
+  try {
+    ms.setActionHandler('play', () => {
+      if (state.activeNoteId && lastPlayedText && state.status === 'paused') {
+        void toggleStickySpeech(state.activeNoteId, lastPlayedText);
+      }
+    });
+    ms.setActionHandler('pause', () => {
+      if (state.activeNoteId && lastPlayedText && state.status === 'playing') {
+        void toggleStickySpeech(state.activeNoteId, lastPlayedText);
+      }
+    });
+    ms.setActionHandler('seekbackward', (details) => {
+      seekStickySpeechRelative(-(details.seekOffset || 10));
+    });
+    ms.setActionHandler('seekforward', (details) => {
+      seekStickySpeechRelative(details.seekOffset || 10);
+    });
+    ms.setActionHandler('previoustrack', () => {
+      if (!skipToPrevStickyInQueue()) jumpToPrevSentence();
+    });
+    ms.setActionHandler('nexttrack', () => {
+      if (!skipToNextStickyInQueue()) jumpToNextSentence();
+    });
+    ms.setActionHandler('stop', () => {
+      stopStickySpeech();
+    });
+  } catch {
+    // Non-fatal on browsers lacking specific handlers
+  }
+}
+
+function syncMediaSessionState() {
+  if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+  const ms = navigator.mediaSession;
+  try {
+    if (!state.activeNoteId || state.status === 'idle') {
+      ms.playbackState = 'none';
+      return;
+    }
+    ensureMediaSessionHandlers();
+    ms.playbackState = state.status === 'playing' ? 'playing' : 'paused';
+    const voiceObj = PERSIAN_NEURAL_VOICES.find((v) => v.id === state.selectedVoiceUri);
+    if (typeof MediaMetadata !== 'undefined') {
+      ms.metadata = new MediaMetadata({
+        title: state.activeNoteTitle || 'یادداشت چسبان',
+        artist: voiceObj ? `گوینده: ${voiceObj.shortName}` : 'میز مطالعه',
+        album: 'میز مطالعه',
+      });
+    }
+  } catch {
+    // Ignore unsupported MediaSession calls
+  }
+}
+
 function handlePlaybackFinished(runToken: number) {
   if (runToken !== currentRunToken) return;
   clearTimers();
   cleanupAudioElement();
+
+  if (state.loopCurrent && currentNoteId && lastPlayedText) {
+    void playFromChunk(0, 0, runToken, state.selectedVoiceUri);
+    return;
+  }
 
   if (state.autoAdvance) {
     const nextItem = findNextQueueItem(currentNoteId);
@@ -543,6 +792,7 @@ function handlePlaybackFinished(runToken: number) {
       updateState({
         status: 'loading',
         currentTime: 0,
+        currentSentenceText: '',
         loadingMessage: 'در حال رفتن به یادداشت بعدی...',
         errorMessage: null,
       });
@@ -560,6 +810,9 @@ function handlePlaybackFinished(runToken: number) {
     status: 'idle',
     currentTime: 0,
     currentChunkIndex: 0,
+    currentSentenceText: '',
+    currentSentenceIndex: 0,
+    totalSentences: 0,
     loadingMessage: null,
   });
 }
@@ -594,20 +847,22 @@ async function playFromChunk(
   activeAbortController = abortController;
 
   try {
-    const blob = await fetchSpeechBlob(voiceId, chunkText, abortController.signal);
+    const entry = await fetchSpeechEntry(voiceId, chunkText, abortController.signal);
     if (runToken !== currentRunToken) return;
     if (activeAbortController === abortController) {
       activeAbortController = null;
     }
 
+    chunkBoundaries[index] = entry.boundaries;
+
     cleanupAudioElement();
-    const objectUrl = URL.createObjectURL(blob);
+    const objectUrl = URL.createObjectURL(entry.blob);
     activeObjectUrl = objectUrl;
 
     const audio = new Audio(objectUrl);
     activeAudio = audio;
     applyAudioPlaybackRate(audio, state.rate);
-    attachLoudnessBoost(audio);
+    attachMasteringChain(audio);
 
     const baseOffset = computeElapsedBeforeChunk(index);
 
@@ -619,15 +874,25 @@ async function playFromChunk(
         if (offsetSec > 0 && offsetSec < audio.duration) {
           audio.currentTime = offsetSec;
         }
-        updateState({ duration: totalDur });
+        updateState({
+          duration: totalDur,
+        });
       }
     };
 
     audio.ontimeupdate = () => {
       if (runToken !== currentRunToken || state.status !== 'playing') return;
       const totalDur = computeTotalDurationSec();
-      const curTime = Math.min(totalDur, baseOffset + (audio.currentTime || 0));
-      updateState({ currentTime: curTime, duration: totalDur });
+      const localTime = audio.currentTime || 0;
+      const curTime = Math.min(totalDur, baseOffset + localTime);
+      const sent = resolveSentenceAtChunkTime(index, localTime);
+      updateState({
+        currentTime: curTime,
+        duration: totalDur,
+        currentSentenceText: sent.text,
+        currentSentenceIndex: sent.index,
+        totalSentences: sent.total,
+      });
     };
 
     audio.onended = () => {
@@ -655,20 +920,39 @@ async function playFromChunk(
       return;
     }
 
+    const initialSent = resolveSentenceAtChunkTime(index, offsetSec);
     updateState({
       status: 'playing',
       currentChunkIndex: index,
       currentTime: Math.min(computeTotalDurationSec(), baseOffset + offsetSec),
       duration: computeTotalDurationSec(),
+      currentSentenceText: initialSent.text,
+      currentSentenceIndex: initialSent.index,
+      totalSentences: initialSent.total,
       loadingMessage: null,
       errorMessage: null,
     });
 
-    // Prefetch next chunk in the background for seamless reading
+    // Prefetch next chunks in the background for seamless gapless reading
     if (index + 1 < currentChunks.length) {
       const nextText = currentChunks[index + 1];
       if (!memCache.has(getCacheKey(voiceId, nextText))) {
-        void fetchSpeechBlob(voiceId, nextText).catch(() => {});
+        void fetchSpeechEntry(voiceId, nextText)
+          .then(() => {
+            if (runToken !== currentRunToken) return;
+            if (index + 2 < currentChunks.length) {
+              const afterNext = currentChunks[index + 2];
+              if (!memCache.has(getCacheKey(voiceId, afterNext))) {
+                void fetchSpeechEntry(voiceId, afterNext).catch(() => {});
+              }
+            }
+          })
+          .catch(() => {});
+      } else if (index + 2 < currentChunks.length) {
+        const afterNext = currentChunks[index + 2];
+        if (!memCache.has(getCacheKey(voiceId, afterNext))) {
+          void fetchSpeechEntry(voiceId, afterNext).catch(() => {});
+        }
       }
     }
   } catch (err) {
@@ -687,9 +971,18 @@ async function playFromChunk(
 
 export function setStickySpeechQueue(items: StickySpeechQueueItem[]): void {
   speechQueue = items.filter((item) => item.id && item.text.trim());
+  const qIdx = findQueueIndex(state.activeNoteId);
+  const queueTotal = qIdx !== -1 ? speechQueue.length : 0;
+  const queuePosition = qIdx !== -1 ? qIdx + 1 : 0;
+  const hasPrevInQueue = Boolean(findPrevQueueItem(state.activeNoteId));
   const hasNextInQueue = Boolean(findNextQueueItem(state.activeNoteId));
-  if (hasNextInQueue !== state.hasNextInQueue) {
-    state = { ...state, hasNextInQueue };
+  if (
+    hasPrevInQueue !== state.hasPrevInQueue ||
+    hasNextInQueue !== state.hasNextInQueue ||
+    queuePosition !== state.queuePosition ||
+    queueTotal !== state.queueTotal
+  ) {
+    state = { ...state, hasPrevInQueue, hasNextInQueue, queuePosition, queueTotal };
     emit();
   }
 }
@@ -708,6 +1001,33 @@ export function toggleStickyAutoAdvance(): void {
   updateState({ autoAdvance: next });
 }
 
+export function toggleStickyLoop(): void {
+  const next = !state.loopCurrent;
+  try {
+    localStorage.setItem(LOOP_STORAGE_KEY, String(next));
+  } catch {}
+  updateState({ loopCurrent: next });
+}
+
+export function toggleStickyCaptions(): void {
+  const next = !state.showCaptions;
+  try {
+    localStorage.setItem(CAPTIONS_STORAGE_KEY, String(next));
+  } catch {}
+  updateState({ showCaptions: next });
+}
+
+export function skipToPrevStickyInQueue(): boolean {
+  const prevItem = findPrevQueueItem(state.activeNoteId);
+  if (!prevItem) return false;
+  clearTimers();
+  abortPendingFetch();
+  cleanupAudioElement();
+  onQueueAdvanceListener?.(prevItem.id);
+  void toggleStickySpeech(prevItem.id, prevItem.text);
+  return true;
+}
+
 export function skipToNextStickyInQueue(): boolean {
   const nextItem = findNextQueueItem(state.activeNoteId);
   if (!nextItem) return false;
@@ -719,12 +1039,108 @@ export function skipToNextStickyInQueue(): boolean {
   return true;
 }
 
+export function seekStickySpeechRelative(deltaSeconds: number): void {
+  if (currentChunks.length === 0) return;
+  seekStickySpeech(state.currentTime + deltaSeconds);
+}
+
+export function jumpToPrevSentence(): void {
+  if (currentChunks.length === 0) return;
+  const bounds = chunkBoundaries[currentChunkIdx] || [];
+  const localTime = activeAudio?.currentTime || 0;
+  const base = computeElapsedBeforeChunk(currentChunkIdx);
+
+  if (bounds.length > 0) {
+    let curSentIdx = 0;
+    for (let i = 0; i < bounds.length; i += 1) {
+      if (localTime >= bounds[i].start - 0.08) curSentIdx = i;
+    }
+    const curStart = bounds[curSentIdx]?.start ?? 0;
+    if (localTime - curStart > 1.8) {
+      seekStickySpeech(base + curStart);
+      return;
+    }
+    if (curSentIdx > 0) {
+      seekStickySpeech(base + bounds[curSentIdx - 1].start);
+      return;
+    }
+  }
+  if (currentChunkIdx > 0) {
+    const prevBase = computeElapsedBeforeChunk(currentChunkIdx - 1);
+    seekStickySpeech(prevBase);
+  } else {
+    seekStickySpeech(0);
+  }
+}
+
+export function jumpToNextSentence(): void {
+  if (currentChunks.length === 0) return;
+  const bounds = chunkBoundaries[currentChunkIdx] || [];
+  const localTime = activeAudio?.currentTime || 0;
+  const base = computeElapsedBeforeChunk(currentChunkIdx);
+
+  if (bounds.length > 0) {
+    for (let i = 0; i < bounds.length; i += 1) {
+      if (bounds[i].start > localTime + 0.15) {
+        seekStickySpeech(base + bounds[i].start);
+        return;
+      }
+    }
+  }
+  if (currentChunkIdx + 1 < currentChunks.length) {
+    const nextBase = computeElapsedBeforeChunk(currentChunkIdx + 1);
+    seekStickySpeech(nextBase);
+  }
+}
+
+export async function downloadActiveStickySpeech(titleHint?: string): Promise<void> {
+  if (currentChunks.length === 0 || state.isDownloading) return;
+  const voiceId = state.selectedVoiceUri;
+  const chunksSnapshot = [...currentChunks];
+  updateState({ isDownloading: true });
+  try {
+    const blobs: Blob[] = [];
+    for (const chunk of chunksSnapshot) {
+      const entry = await fetchSpeechEntry(voiceId, chunk);
+      blobs.push(entry.blob);
+    }
+    const combined =
+      blobs.length === 1 ? blobs[0] : new Blob(blobs, { type: 'audio/mpeg' });
+    const rawName = (titleHint || state.activeNoteTitle || 'study-note-voice')
+      .replace(/[\\/:*?"<>|]+/g, ' ')
+      .replace(/\s+/g, '-')
+      .slice(0, 60)
+      .trim();
+    const filename = `${rawName || 'study-note-voice'}.mp3`;
+    const url = URL.createObjectURL(combined);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  } catch (err) {
+    updateState({
+      errorMessage:
+        err instanceof Error && err.message
+          ? err.message
+          : 'ذخیره فایل صوتی انجام نشد.',
+    });
+  } finally {
+    updateState({ isDownloading: false });
+  }
+}
+
 /**
  * Converts sticky note title and rich HTML content into clean, natural spoken text
  * with brief pauses at headings, list items, and table cells.
  */
 export function buildStickySpeechText(title?: string, content?: string): string {
-  const cleanTitle = (title || '').replace(/\s+/g, ' ').trim();
+  const cleanTitle = (title || '')
+    .replace(/[\u200b\u200e\u200f\uFEFF]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
   let body = content || '';
 
   if (body) {
@@ -733,11 +1149,40 @@ export function buildStickySpeechText(title?: string, content?: string): string 
       const doc = parser.parseFromString(body, 'text/html');
       doc.querySelectorAll('img, svg, script, style').forEach((n) => n.remove());
 
-      // Convert line breaks softly: keep natural comma breath unless line already ends a sentence
+      // Preserve chemical formulas and simple exponents (H₂O, CO₂, cm², m³)
+      const SUB_DIGITS: Record<string, string> = {
+        '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄',
+        '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉',
+        '+': '₊', '-': '₋',
+      };
+      const SUP_DIGITS: Record<string, string> = {
+        '2': '²', '3': '³', '+': '⁺', '-': '⁻',
+      };
+      doc.querySelectorAll('sub').forEach((sub) => {
+        const raw = (sub.textContent || '').trim();
+        if (raw && [...raw].every((ch) => ch in SUB_DIGITS)) {
+          sub.replaceWith([...raw].map((ch) => SUB_DIGITS[ch]).join(''));
+        }
+      });
+      doc.querySelectorAll('sup').forEach((sup) => {
+        const raw = (sup.textContent || '').trim();
+        if (raw && [...raw].every((ch) => ch in SUP_DIGITS)) {
+          sup.replaceWith([...raw].map((ch) => SUP_DIGITS[ch]).join(''));
+        }
+      });
+
       doc.querySelectorAll('br').forEach((br) => {
         const prevText = (br.previousSibling?.textContent || '').trim();
-        const endsSentence = /[.!؟?:؛]$/.test(prevText);
-        br.replaceWith(endsSentence ? ' ' : '، ');
+        if (!prevText) {
+          br.replaceWith(' ');
+          return;
+        }
+        if (/[.!؟?:؛]$/.test(prevText)) {
+          br.replaceWith(' ');
+          return;
+        }
+        const words = prevText.split(/\s+/).filter(Boolean).length;
+        br.replaceWith(words >= 4 ? '. ' : '، ');
       });
 
       doc.querySelectorAll('td, th').forEach((cell) => {
@@ -747,27 +1192,58 @@ export function buildStickySpeechText(title?: string, content?: string): string 
         }
       });
 
-      // Only append sentence stop on leaf block elements to avoid duplicate periods on nested wrappers
-      const blocks = doc.querySelectorAll('p, div, li, tr, h1, h2, h3, h4, h5, h6');
+      const blocks = doc.querySelectorAll('p, div, li, tr, blockquote, h1, h2, h3, h4, h5, h6');
       blocks.forEach((block) => {
-        const hasChildBlock = block.querySelector('p, div, li, tr, h1, h2, h3, h4, h5, h6');
+        const hasChildBlock = block.querySelector(
+          'p, div, li, tr, blockquote, h1, h2, h3, h4, h5, h6'
+        );
         if (hasChildBlock) return;
         const txt = (block.textContent || '').trim();
-        if (txt && !/[.!؟?:؛،]$/.test(txt)) {
+        if (!txt) return;
+        if (/^H[1-6]$/.test(block.tagName) && txt.length <= 90) {
+          if (!/[.!؟?:؛]$/.test(txt)) {
+            block.append(': ');
+          } else {
+            block.append(' ');
+          }
+          return;
+        }
+        if (!/[.!؟?:؛،]$/.test(txt)) {
           block.append('. ');
-        } else if (txt) {
+        } else {
           block.append(' ');
         }
       });
 
       body = doc.body.textContent || '';
     } else {
-      body = body.replace(/<[^>]+>/g, ' ');
+      body = body.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ');
     }
   }
 
-  const cleanBody = body
+  // Preserve meaningful plain-text line breaks (e.g. sticky notes typed with Enter)
+  const lines = body
     .replace(/\u00a0/g, ' ')
+    .replace(/[\u200b\u200e\u200f\uFEFF]/g, '')
+    .split(/\r?\n/)
+    .map((line) =>
+      line
+        .replace(/^\s*(?:#{1,6}\s+|\[[ xX✓✔]\]\s*|[☐☑✓✔•▪◆●▸►\-*]\s+)/, '')
+        .replace(/[-_=]{3,}/g, ' ')
+        .trim()
+    )
+    .filter(Boolean);
+
+  const joinedLines = lines
+    .map((line) => {
+      if (/[.!؟?:؛،]$/.test(line)) return line;
+      const wordCount = line.split(/\s+/).filter(Boolean).length;
+      return wordCount >= 3 ? `${line}.` : `${line}،`;
+    })
+    .join(' ');
+
+  const cleanBody = joinedLines
+    .replace(/[•▪◆●▸►✓✔✕✖☐☑]/g, '، ')
     .replace(/\s+/g, ' ')
     .replace(/([،.؛:!?؟])\s*[.،]+/g, '$1')
     .replace(/\s+([،.؛:!?؟])/g, '$1')
@@ -776,7 +1252,7 @@ export function buildStickySpeechText(title?: string, content?: string): string 
 
   const isDefaultTitle = !cleanTitle || cleanTitle === 'یادداشت چسبان';
   if (cleanBody && !isDefaultTitle && !cleanBody.startsWith(cleanTitle)) {
-    const titleSep = /[.!؟?:؛]$/.test(cleanTitle) ? ' ' : '. ';
+    const titleSep = /[.!؟?:؛]$/.test(cleanTitle) ? ' ' : ': ';
     return `${cleanTitle}${titleSep}${cleanBody}`;
   }
   if (cleanBody) return cleanBody;
@@ -799,8 +1275,8 @@ export async function toggleStickySpeech(
     return;
   }
 
-  // Unlock/resume Web Audio boost inside the user gesture for mobile browsers
-  ensureBoostChain();
+  // Unlock/resume Web Audio mastering chain inside user gesture
+  ensureMasteringChain();
 
   // Toggle play/pause if same note and same text already active
   if (
@@ -836,6 +1312,7 @@ export async function toggleStickySpeech(
   lastPlayedText = trimmed;
   currentChunks = splitTextIntoChunks(trimmed);
   chunkDurationsSec = currentChunks.map(estimateChunkDurationSec);
+  chunkBoundaries = currentChunks.map(() => []);
   currentChunkIdx = 0;
 
   if (currentChunks.length === 0) {
@@ -854,6 +1331,9 @@ export async function toggleStickySpeech(
     duration: computeTotalDurationSec(),
     currentChunkIndex: 0,
     totalChunks: currentChunks.length,
+    currentSentenceText: '',
+    currentSentenceIndex: 0,
+    totalSentences: 0,
     loadingMessage: 'در حال آماده‌سازی صدا...',
     errorMessage: null,
   });
@@ -868,18 +1348,24 @@ export function stopStickySpeech(): void {
   cleanupAudioElement();
   currentChunks = [];
   chunkDurationsSec = [];
+  chunkBoundaries = [];
   currentChunkIdx = 0;
   currentNoteId = null;
   lastPlayedText = '';
   updateState({
     activeNoteId: null,
+    activeNoteTitle: '',
     status: 'idle',
     currentTime: 0,
     duration: 0,
     currentChunkIndex: 0,
     totalChunks: 0,
+    currentSentenceText: '',
+    currentSentenceIndex: 0,
+    totalSentences: 0,
     loadingMessage: null,
     errorMessage: null,
+    isDownloading: false,
   });
 }
 
@@ -903,7 +1389,13 @@ export function seekStickySpeech(seconds: number): void {
 
   if (targetChunk === currentChunkIdx && activeAudio && Number.isFinite(activeAudio.duration)) {
     activeAudio.currentTime = Math.min(activeAudio.duration - 0.05, offsetInChunk);
-    updateState({ currentTime: clamped });
+    const sent = resolveSentenceAtChunkTime(targetChunk, activeAudio.currentTime);
+    updateState({
+      currentTime: clamped,
+      currentSentenceText: sent.text,
+      currentSentenceIndex: sent.index,
+      totalSentences: sent.total,
+    });
     return;
   }
 
@@ -955,6 +1447,12 @@ export function setStickySpeechVoice(
   if (shouldReplay && noteId && text) {
     void toggleStickySpeech(noteId, text, true);
   }
+}
+
+export function cycleStickySpeechVoice(noteId?: string, text?: string): void {
+  const idx = PERSIAN_NEURAL_VOICES.findIndex((v) => v.id === state.selectedVoiceUri);
+  const next = PERSIAN_NEURAL_VOICES[(idx + 1) % PERSIAN_NEURAL_VOICES.length];
+  setStickySpeechVoice(next.id, noteId, text);
 }
 
 function subscribe(listener: () => void): () => void {
