@@ -6,9 +6,9 @@ const VOICE_STORAGE_KEY = 'study_sticky_tts_voice';
 const RATE_STORAGE_KEY = 'study_sticky_tts_rate';
 const AUTO_ADVANCE_STORAGE_KEY = 'study_sticky_tts_auto_next';
 const AUTO_ADVANCE_PAUSE_MS = 450;
-const MAX_CHUNK_CHARS = 1200;
+const MAX_CHUNK_CHARS = 1000;
 const MAX_MEM_CACHE_ITEMS = 60;
-const IDB_NAME = 'studyspace_tts_cache_v4';
+const IDB_NAME = 'studyspace_tts_cache_v6';
 const IDB_STORE = 'audio_chunks';
 
 export type SpeechStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
@@ -261,8 +261,8 @@ let activeAbortController: AbortController | null = null;
 let speechQueue: StickySpeechQueueItem[] = [];
 let onQueueAdvanceListener: ((noteId: string) => void) | null = null;
 
-// Singleton Web Audio loudness boost chain (raises quiet TTS output without clipping)
-const SPEECH_LOUDNESS_GAIN = 2.2; // ~+6.8 dB clean boost
+// Clean, gentle Web Audio loudness boost (avoids harsh clipping/distortion)
+const SPEECH_LOUDNESS_GAIN = 1.2;
 let boostAudioCtx: AudioContext | null = null;
 let boostGainNode: GainNode | null = null;
 let boostCompressorNode: DynamicsCompressorNode | null = null;
@@ -281,11 +281,11 @@ function ensureBoostChain(): AudioContext | null {
       boostGainNode.gain.value = SPEECH_LOUDNESS_GAIN;
 
       boostCompressorNode = boostAudioCtx.createDynamicsCompressor();
-      boostCompressorNode.threshold.value = -2;
-      boostCompressorNode.knee.value = 6;
-      boostCompressorNode.ratio.value = 10;
-      boostCompressorNode.attack.value = 0.004;
-      boostCompressorNode.release.value = 0.14;
+      boostCompressorNode.threshold.value = -4;
+      boostCompressorNode.knee.value = 8;
+      boostCompressorNode.ratio.value = 4;
+      boostCompressorNode.attack.value = 0.005;
+      boostCompressorNode.release.value = 0.16;
 
       boostGainNode.connect(boostCompressorNode);
       boostCompressorNode.connect(boostAudioCtx.destination);
@@ -410,7 +410,7 @@ function applyAudioPlaybackRate(audio: HTMLAudioElement, rate: number) {
 }
 
 function getCacheKey(voiceId: string, text: string): string {
-  return `${voiceId}::${text}`;
+  return `v6::${voiceId}::${text}`;
 }
 
 function saveToMemCache(key: string, blob: Blob) {
@@ -422,7 +422,7 @@ function saveToMemCache(key: string, blob: Blob) {
 }
 
 type ElectronTTSResult =
-  | { ok: true; audio: Uint8Array | ArrayBuffer }
+  | { ok: true; audio: Uint8Array | ArrayBuffer; mimeType?: string }
   | { ok: false; error?: string };
 
 interface ElectronTTSBridge {
@@ -469,14 +469,11 @@ async function fetchSpeechBlob(
         );
       }
       const raw = result.audio;
-      const bytes =
-        raw instanceof Uint8Array
-          ? new Uint8Array(raw)
-          : new Uint8Array(raw);
+      const bytes = raw instanceof Uint8Array ? new Uint8Array(raw) : new Uint8Array(raw);
       if (bytes.byteLength === 0) {
         throw new Error('فایل صوتی دریافتی خالی بود.');
       }
-      const blob = new Blob([bytes], { type: 'audio/mpeg' });
+      const blob = new Blob([bytes], { type: result.mimeType || 'audio/mpeg' });
       saveToMemCache(key, blob);
       void writeToIdbCache(key, blob);
       return blob;
@@ -513,10 +510,14 @@ async function fetchSpeechBlob(
       throw new Error(msg);
     }
 
-    const blob = await resp.blob();
-    if (blob.size === 0) {
+    const rawBlob = await resp.blob();
+    if (rawBlob.size === 0) {
       throw new Error('فایل صوتی دریافتی خالی بود.');
     }
+
+    const contentType = resp.headers.get('Content-Type') || rawBlob.type || 'audio/mpeg';
+    const blob =
+      rawBlob.type === contentType ? rawBlob : new Blob([rawBlob], { type: contentType });
 
     saveToMemCache(key, blob);
     void writeToIdbCache(key, blob);

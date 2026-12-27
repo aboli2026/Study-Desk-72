@@ -143,7 +143,7 @@ export const StickySpeechBar: React.FC<StickySpeechBarProps> = ({
               onChange={(e) => setStickySpeechVoice(e.target.value, noteId, speechText)}
               aria-label="انتخاب صدای فارسی"
               title="انتخاب صدای فارسی"
-              className="h-7 max-w-[140px] px-1.5 rounded-lg bg-white dark:bg-neutral-900 border border-neutral-200/80 dark:border-neutral-700 text-[11px] font-semibold text-neutral-700 dark:text-neutral-200 focus:outline-none cursor-pointer truncate"
+              className="h-7 max-w-[144px] px-1.5 rounded-lg bg-white dark:bg-neutral-900 border border-neutral-200/80 dark:border-neutral-700 text-[11px] font-semibold text-neutral-700 dark:text-neutral-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900/20 dark:focus-visible:ring-white/25 cursor-pointer truncate"
             >
               {speech.availableVoices.map((v) => (
                 <option key={v.id} value={v.id}>

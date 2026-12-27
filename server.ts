@@ -18,8 +18,8 @@ const ALLOWED_VOICES = new Set([
 ]);
 const DEFAULT_VOICE = 'fa-IR-DilaraNeural';
 const MAX_TEXT_LENGTH = 2500;
-const CACHE_DIR = path.join(os.tmpdir(), 'studyspace-edge-tts-cache-v4');
-const MAX_CACHE_FILES = 200;
+const CACHE_DIR = path.join(os.tmpdir(), 'studyspace-edge-tts-cache-v6');
+const MAX_CACHE_FILES = 220;
 
 try {
   fs.mkdirSync(CACHE_DIR, { recursive: true });
@@ -62,6 +62,15 @@ const ZWNJ_VERB_REGEX = new RegExp(
 function normalizeSpokenText(raw: string): string {
   return raw
     .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, ' ')
+    // Strip markdown/decorative bullets that make TTS stumble
+    .replace(/[*_`#~]+/g, ' ')
+    .replace(/[•▪◆●▸►✓✔✕✖★☆→←↔]/g, (m) => {
+      if (m === '→') return ' به ';
+      if (m === '←') return ' از ';
+      if (m === '↔') return ' معادل با ';
+      return '، ';
+    })
+    .replace(/[-_=]{3,}/g, '، ')
     // Arabic -> standard Persian glyphs
     .replace(/\u064a/g, '\u06cc')
     .replace(/\u0649/g, '\u06cc')
@@ -69,17 +78,53 @@ function normalizeSpokenText(raw: string): string {
     .replace(/\u0629/g, '\u0647')
     .replace(/\u0640/g, '')
     .replace(/\u200f|\u200e/g, '')
-    // Normalize spaces around Persian/ASCII punctuation without disturbing natural phrasing
+    // Convert ASCII arrows, math & comparison symbols to spoken Persian
+    .replace(/->|=>/g, ' به ')
+    .replace(/<-/g, ' از ')
+    .replace(/≥|>=\s*/g, ' بیشتر یا مساوی ')
+    .replace(/≤|<=\s*/g, ' کمتر یا مساوی ')
+    .replace(/≠|!=/g, ' مخالف ')
+    .replace(/±/g, ' مثبت یا منفی ')
+    .replace(/×/g, ' ضرب در ')
+    .replace(/÷/g, ' تقسیم بر ')
+    .replace(/°\s*[cC]|℃/g, ' درجه سلسیوس ')
+    .replace(/°\s*[fF]|℉/g, ' درجه فارنهایت ')
+    .replace(/\s*>\s*/g, ' بیشتر از ')
+    .replace(/\s*<\s*/g, ' کمتر از ')
+    .replace(/\s*=\s*/g, ' مساوی ')
+    .replace(/\s*\+\s*/g, ' به اضافه ')
+    .replace(/\s*&\s*/g, ' و ')
+    .replace(/([\u0600-\u06FF])\s*\/\s*([\u0600-\u06FF])/g, '$1 یا $2')
+    // Common scientific/study abbreviations
+    .replace(/\bvs\.?\b/gi, 'در مقابل')
+    .replace(/\be\.g\.?,?/gi, 'مثلاً')
+    .replace(/\bi\.e\.?,?/gi, 'یعنی')
+    .replace(/\betc\.?\b/gi, 'و غیره')
+    .replace(/\bmmHg\b/g, 'میلی‌متر جیوه')
+    .replace(/([0-9۰-۹])\s*mg\b/gi, '$1 میلی‌گرم')
+    .replace(/([0-9۰-۹])\s*ml\b/gi, '$1 میلی‌لیتر')
+    .replace(/([0-9۰-۹])\s*kg\b/gi, '$1 کیلوگرم')
+    .replace(/([0-9۰-۹])\s*cm\b/gi, '$1 سانتی‌متر')
+    .replace(/([0-9۰-۹])\s*km\b/gi, '$1 کیلومتر')
+    .replace(/([0-9۰-۹])\s*Hz\b/gi, '$1 هرتز')
+    // Common Persian study abbreviations
+    .replace(/(^|[\s،.؛:!؟])ص\.\s*(?=[0-9۰-۹])/g, '$1صفحه ')
+    .replace(/(^|[\s،.؛:!؟])ش\.\s*(?=[0-9۰-۹])/g, '$1شماره ')
+    .replace(/(^|[\s،.؛:!؟])ج\.\s*(?=[0-9۰-۹])/g, '$1جلد ')
+    .replace(/(^|[\s،.؛:!؟])ف\.\s*(?=[0-9۰-۹])/g, '$1فصل ')
+    // Percentages
+    .replace(/([0-9۰-۹])\s*[%٪]/g, '$1 درصد')
+    // Normalize Persian punctuation for natural pauses and intonation
     .replace(/([\u0600-\u06FF])\s*\?(?=\s|$|[\u0600-\u06FF])/g, '$1؟')
     .replace(/([\u0600-\u06FF])\s*;\s*/g, '$1؛ ')
     .replace(/([\u0600-\u06FF]),\s*(?=[\u0600-\u06FF0-9۰-۹])/g, '$1، ')
-    // Percentage attached to digits reads cleanly as "درصد"
-    .replace(/([0-9۰-۹])\s*[%٪]/g, '$1 درصد')
-    // Insert standard Persian half-space in unambiguous می/نمی + verb pairs
+    // Standard Persian half-space (ZWNJ) for clear pronunciation
     .replace(ZWNJ_VERB_REGEX, '$1$2\u200c$3')
-    // Clean duplicate punctuation (preserve Persian question mark ؟)
+    .replace(/([\u0600-\u06FF])\s+(ها|های|هایی|ترین)(?=$|[\s،.؛:!؟\)\]»])/g, '$1\u200c$2')
+    // Clean redundant punctuation
     .replace(/([،.؛:!?؟])\s*[.،]+/g, '$1')
     .replace(/\s+([،.؛:!?؟])/g, '$1')
+    .replace(/^[،.؛:\s]+/, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -87,7 +132,7 @@ function normalizeSpokenText(raw: string): string {
 function getCacheFilePath(voice: string, text: string): string {
   const hash = crypto
     .createHash('sha256')
-    .update(`v4-96k::${voice}::${text}`)
+    .update(`v6-96k-m6::${voice}::${text}`)
     .digest('hex');
   return path.join(CACHE_DIR, `${hash}.mp3`);
 }
@@ -120,9 +165,9 @@ async function synthesizeEdgeMp3Once(voice: string, text: string): Promise<Buffe
   });
 
   try {
-    // Keep natural default prosody (no pitch/rate distortion); upgrade encoding clarity to 96kbps
     await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
-    const { audioStream } = tts.toStream(escapeXml(text));
+    // Slightly calmer rate (-6%) makes Persian syllables and study terms significantly clearer
+    const { audioStream } = tts.toStream(escapeXml(text), { rate: '-6%' });
     const chunks: Buffer[] = [];
 
     await new Promise<void>((resolve, reject) => {
@@ -218,7 +263,7 @@ async function createApp() {
       console.error('Edge TTS synthesis error:', err);
       if (!clientClosed && !res.headersSent) {
         res.status(502).json({
-          error: 'تولید صدای فارسی در حال حاضر ناموفق بود. لحظه‌ای بعد دوباره تلاش کنید.',
+          error: 'تولید صدای فارسی در حال حاضر ناموفق بود. اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.',
         });
       }
     }

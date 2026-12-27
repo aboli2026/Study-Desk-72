@@ -10,8 +10,8 @@ const ALLOWED_VOICES = new Set([
 ]);
 const DEFAULT_VOICE = 'fa-IR-DilaraNeural';
 const MAX_TEXT_LENGTH = 2500;
-const CACHE_DIR = path.join(os.tmpdir(), 'studyspace-edge-tts-cache-v4');
-const MAX_CACHE_FILES = 200;
+const CACHE_DIR = path.join(os.tmpdir(), 'studyspace-edge-tts-cache-v6');
+const MAX_CACHE_FILES = 220;
 
 try {
   fs.mkdirSync(CACHE_DIR, { recursive: true });
@@ -54,19 +54,60 @@ const ZWNJ_VERB_REGEX = new RegExp(
 function normalizeSpokenText(raw) {
   return raw
     .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, ' ')
+    .replace(/[*_`#~]+/g, ' ')
+    .replace(/[•▪◆●▸►✓✔✕✖★☆→←↔]/g, (m) => {
+      if (m === '→') return ' به ';
+      if (m === '←') return ' از ';
+      if (m === '↔') return ' معادل با ';
+      return '، ';
+    })
+    .replace(/[-_=]{3,}/g, '، ')
     .replace(/\u064a/g, '\u06cc')
     .replace(/\u0649/g, '\u06cc')
     .replace(/\u0643/g, '\u06a9')
     .replace(/\u0629/g, '\u0647')
     .replace(/\u0640/g, '')
     .replace(/\u200f|\u200e/g, '')
+    .replace(/->|=>/g, ' به ')
+    .replace(/<-/g, ' از ')
+    .replace(/≥|>=\s*/g, ' بیشتر یا مساوی ')
+    .replace(/≤|<=\s*/g, ' کمتر یا مساوی ')
+    .replace(/≠|!=/g, ' مخالف ')
+    .replace(/±/g, ' مثبت یا منفی ')
+    .replace(/×/g, ' ضرب در ')
+    .replace(/÷/g, ' تقسیم بر ')
+    .replace(/°\s*[cC]|℃/g, ' درجه سلسیوس ')
+    .replace(/°\s*[fF]|℉/g, ' درجه فارنهایت ')
+    .replace(/\s*>\s*/g, ' بیشتر از ')
+    .replace(/\s*<\s*/g, ' کمتر از ')
+    .replace(/\s*=\s*/g, ' مساوی ')
+    .replace(/\s*\+\s*/g, ' به اضافه ')
+    .replace(/\s*&\s*/g, ' و ')
+    .replace(/([\u0600-\u06FF])\s*\/\s*([\u0600-\u06FF])/g, '$1 یا $2')
+    .replace(/\bvs\.?\b/gi, 'در مقابل')
+    .replace(/\be\.g\.?,?/gi, 'مثلاً')
+    .replace(/\bi\.e\.?,?/gi, 'یعنی')
+    .replace(/\betc\.?\b/gi, 'و غیره')
+    .replace(/\bmmHg\b/g, 'میلی‌متر جیوه')
+    .replace(/([0-9۰-۹])\s*mg\b/gi, '$1 میلی‌گرم')
+    .replace(/([0-9۰-۹])\s*ml\b/gi, '$1 میلی‌لیتر')
+    .replace(/([0-9۰-۹])\s*kg\b/gi, '$1 کیلوگرم')
+    .replace(/([0-9۰-۹])\s*cm\b/gi, '$1 سانتی‌متر')
+    .replace(/([0-9۰-۹])\s*km\b/gi, '$1 کیلومتر')
+    .replace(/([0-9۰-۹])\s*Hz\b/gi, '$1 هرتز')
+    .replace(/(^|[\s،.؛:!؟])ص\.\s*(?=[0-9۰-۹])/g, '$1صفحه ')
+    .replace(/(^|[\s،.؛:!؟])ش\.\s*(?=[0-9۰-۹])/g, '$1شماره ')
+    .replace(/(^|[\s،.؛:!؟])ج\.\s*(?=[0-9۰-۹])/g, '$1جلد ')
+    .replace(/(^|[\s،.؛:!؟])ف\.\s*(?=[0-9۰-۹])/g, '$1فصل ')
+    .replace(/([0-9۰-۹])\s*[%٪]/g, '$1 درصد')
     .replace(/([\u0600-\u06FF])\s*\?(?=\s|$|[\u0600-\u06FF])/g, '$1؟')
     .replace(/([\u0600-\u06FF])\s*;\s*/g, '$1؛ ')
     .replace(/([\u0600-\u06FF]),\s*(?=[\u0600-\u06FF0-9۰-۹])/g, '$1، ')
-    .replace(/([0-9۰-۹])\s*[%٪]/g, '$1 درصد')
     .replace(ZWNJ_VERB_REGEX, '$1$2\u200c$3')
+    .replace(/([\u0600-\u06FF])\s+(ها|های|هایی|ترین)(?=$|[\s،.؛:!؟\)\]»])/g, '$1\u200c$2')
     .replace(/([،.؛:!?؟])\s*[.،]+/g, '$1')
     .replace(/\s+([،.؛:!?؟])/g, '$1')
+    .replace(/^[،.؛:\s]+/, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -74,7 +115,7 @@ function normalizeSpokenText(raw) {
 function getCacheFilePath(voice, text) {
   const hash = crypto
     .createHash('sha256')
-    .update(`v4-96k::${voice}::${text}`)
+    .update(`v6-96k-m6::${voice}::${text}`)
     .digest('hex');
   return path.join(CACHE_DIR, `${hash}.mp3`);
 }
@@ -109,7 +150,7 @@ async function synthesizeEdgeMp3Once(voice, text) {
 
   try {
     await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
-    const { audioStream } = tts.toStream(escapeXml(text));
+    const { audioStream } = tts.toStream(escapeXml(text), { rate: '-6%' });
     const chunks = [];
 
     await new Promise((resolve, reject) => {
@@ -162,7 +203,7 @@ ipcMain.handle('tts:synthesize', async (_event, payload) => {
     if (fs.existsSync(cachePath)) {
       const cached = fs.readFileSync(cachePath);
       if (cached.length > 0) {
-        return { ok: true, audio: cached };
+        return { ok: true, audio: cached, mimeType: 'audio/mpeg' };
       }
     }
   } catch {
@@ -177,7 +218,7 @@ ipcMain.handle('tts:synthesize', async (_event, payload) => {
     } catch {
       // Non-fatal cache write failure
     }
-    return { ok: true, audio: mp3Buffer };
+    return { ok: true, audio: mp3Buffer, mimeType: 'audio/mpeg' };
   } catch (err) {
     console.error('Edge TTS synthesis error:', err);
     return {
